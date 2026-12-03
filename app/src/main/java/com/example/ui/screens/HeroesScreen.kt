@@ -48,6 +48,7 @@ import com.example.model.*
 import com.example.ui.art.AsyncDrawableImage
 import com.example.ui.art.EnemyMonsterPortrait
 import com.example.ui.art.HeroPortraitArt
+import com.example.ui.components.HeroDetail3dModal
 import com.example.ui.theme.*
 import kotlin.math.PI
 import kotlin.math.cos
@@ -73,6 +74,7 @@ fun HeroesScreen(
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
+    var inspectedHeroId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -107,6 +109,7 @@ fun HeroesScreen(
         when (subTab) {
             0 -> HeroRosterList(
                 state = state,
+                onInspectHero = { inspectedHeroId = it },
                 onLevelUpHero = onLevelUpHero,
                 onPromoteStar = onPromoteStar,
                 onUpgradeGear = onUpgradeGear,
@@ -122,6 +125,20 @@ fun HeroesScreen(
                 onStartBattle = onStartBattle
             )
         }
+    }
+
+    val inspectedHero = inspectedHeroId?.let { id -> state.heroes.firstOrNull { it.id == id } }
+    if (inspectedHero != null) {
+        HeroDetail3dModal(
+            hero = inspectedHero,
+            state = state,
+            inFormation = state.formationHeroIds.contains(inspectedHero.id),
+            onDismiss = { inspectedHeroId = null },
+            onLevelUp = { onLevelUpHero(inspectedHero.id) },
+            onPromoteStar = { onPromoteStar(inspectedHero.id) },
+            onUpgradeGear = { onUpgradeGear(inspectedHero.id) },
+            onToggleFormation = { onToggleFormation(inspectedHero.id) }
+        )
     }
 
     if (lastGachaResult != null) {
@@ -141,6 +158,7 @@ fun HeroesScreen(
 @Composable
 private fun HeroRosterList(
     state: GameState,
+    onInspectHero: (String) -> Unit,
     onLevelUpHero: (String) -> Unit,
     onPromoteStar: (String) -> Unit,
     onUpgradeGear: (String) -> Unit,
@@ -284,6 +302,10 @@ private fun HeroRosterList(
                 val gearIronCost = 45 * hero.gearLevel
 
                 Card(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .testTag("hero_card_${hero.id}")
+                        .clickable { onInspectHero(hero.id) },
                     colors = CardDefaults.cardColors(
                         containerColor = if (hero.unlocked) SlateCard else SlateSurface.copy(alpha = 0.65f)
                     ),
@@ -416,11 +438,33 @@ private fun HeroRosterList(
                             }
                         }
 
-                        Text(
-                            text = "⚡ ${if (str.isRtl) hero.skillNameAr else hero.skillNameEn}: ${if (str.isRtl) hero.skillDescAr else hero.skillDescEn}",
-                            style = MaterialTheme.typography.bodyMedium,
-                            color = IceGlow
-                        )
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            verticalAlignment = Alignment.CenterVertically,
+                            horizontalArrangement = Arrangement.SpaceBetween
+                        ) {
+                            Text(
+                                text = "⚡ ${if (str.isRtl) hero.skillNameAr else hero.skillNameEn}: ${if (str.isRtl) hero.skillDescAr else hero.skillDescEn}",
+                                style = MaterialTheme.typography.bodyMedium,
+                                color = IceGlow,
+                                modifier = Modifier.weight(1f)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SlateElevated)
+                                    .border(1.dp, WarmGold.copy(alpha = 0.55f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 7.dp, vertical = 3.dp)
+                            ) {
+                                Text(
+                                    text = "3D • 🛡 ${str.tapToInspect3d}",
+                                    fontSize = 9.sp,
+                                    color = WarmGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
 
                         if (hero.unlocked) {
                             Row(

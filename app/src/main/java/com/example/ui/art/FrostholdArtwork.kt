@@ -614,7 +614,8 @@ fun HeroPortraitArt(
     heroClass: HeroClass,
     rarity: HeroRarity,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    maxDimPx: Int = 256
 ) {
     val infinite = rememberInfiniteTransition(label = "hero3DGlow")
     val glowPulse by infinite.animateFloat(
@@ -643,7 +644,7 @@ fun HeroPortraitArt(
                 resId = rasterResId,
                 contentDescription = null,
                 contentScale = ContentScale.Crop,
-                maxDimPx = 256,
+                maxDimPx = maxDimPx,
                 placeholderColor = SlateCard,
                 modifier = Modifier.fillMaxSize()
             )
@@ -989,4 +990,263 @@ fun EnemyMonsterPortrait(
         }
     }
 }
+
+enum class HeroGearSlotType {
+    HELM,
+    WEAPON,
+    ARMOR,
+    BOOTS
+}
+
+fun gearTierColor(gearLevel: Int): Color = when {
+    gearLevel >= 9 -> FurnaceOrange
+    gearLevel >= 6 -> WarmGold
+    gearLevel >= 3 -> EpicViolet
+    else -> RareBlue
+}
+
+@Composable
+fun HeroGearIllustration(
+    slotType: HeroGearSlotType,
+    heroClass: HeroClass,
+    gearLevel: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val tierColor = gearTierColor(gearLevel)
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+
+        // Subtle radial tier glow behind gear artifact
+        drawCircle(
+            brush = Brush.radialGradient(
+                listOf(tierColor.copy(alpha = 0.42f), accentColor.copy(alpha = 0.14f), Color.Transparent)
+            ),
+            radius = w * 0.48f,
+            center = Offset(w * 0.50f, h * 0.50f)
+        )
+
+        when (slotType) {
+            HeroGearSlotType.HELM -> {
+                // 3D Pharaonic War Helm / Nemes Crown with Lapis Stripes & Solar Crest
+                val nemes = Path().apply {
+                    moveTo(w * 0.50f, h * 0.14f)
+                    lineTo(w * 0.80f, h * 0.36f)
+                    lineTo(w * 0.86f, h * 0.80f)
+                    lineTo(w * 0.66f, h * 0.82f)
+                    lineTo(w * 0.64f, h * 0.54f)
+                    lineTo(w * 0.36f, h * 0.54f)
+                    lineTo(w * 0.34f, h * 0.82f)
+                    lineTo(w * 0.14f, h * 0.80f)
+                    lineTo(w * 0.20f, h * 0.36f)
+                    close()
+                }
+                drawPath(
+                    path = nemes,
+                    brush = Brush.verticalGradient(listOf(PapyrusCream, WarmGold, Color(0xFF92400E)))
+                )
+                drawPath(path = nemes, color = tierColor, style = Stroke(width = w * 0.045f))
+
+                // Lapis lazuli helm bands
+                for (i in 0..2) {
+                    val y = h * (0.44f + i * 0.12f)
+                    drawLine(
+                        color = Color(0xFF1E3A8A),
+                        start = Offset(w * 0.20f, y),
+                        end = Offset(w * 0.34f, y + h * 0.04f),
+                        strokeWidth = w * 0.045f,
+                        cap = StrokeCap.Round
+                    )
+                    drawLine(
+                        color = Color(0xFF1E3A8A),
+                        start = Offset(w * 0.80f, y),
+                        end = Offset(w * 0.66f, y + h * 0.04f),
+                        strokeWidth = w * 0.045f,
+                        cap = StrokeCap.Round
+                    )
+                }
+
+                // Crown faceplate + glowing tier jewel
+                drawRoundRect(
+                    brush = Brush.linearGradient(listOf(Color(0xFF334155), SlateAbyss)),
+                    topLeft = Offset(w * 0.34f, h * 0.34f),
+                    size = Size(w * 0.32f, h * 0.24f),
+                    cornerRadius = CornerRadius(w * 0.08f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(FrostWhite, tierColor)),
+                    radius = w * 0.085f,
+                    center = Offset(w * 0.50f, h * 0.24f)
+                )
+            }
+
+            HeroGearSlotType.WEAPON -> {
+                when (heroClass) {
+                    HeroClass.INFANTRY -> {
+                        // Curved Golden Khopesh Sword
+                        val blade = Path().apply {
+                            moveTo(w * 0.24f, h * 0.78f)
+                            lineTo(w * 0.42f, h * 0.56f)
+                            quadraticTo(w * 0.44f, h * 0.26f, w * 0.76f, h * 0.14f)
+                            quadraticTo(w * 0.82f, h * 0.38f, w * 0.54f, h * 0.58f)
+                            lineTo(w * 0.34f, h * 0.82f)
+                            close()
+                        }
+                        drawPath(
+                            path = blade,
+                            brush = Brush.linearGradient(listOf(FrostWhite, WarmGold, FurnaceOrange))
+                        )
+                        drawPath(path = blade, color = tierColor, style = Stroke(width = w * 0.04f))
+                        // Hilt & Pommel Gem
+                        drawLine(
+                            color = Color(0xFF78350F),
+                            start = Offset(w * 0.16f, h * 0.86f),
+                            end = Offset(w * 0.32f, h * 0.70f),
+                            strokeWidth = w * 0.09f,
+                            cap = StrokeCap.Round
+                        )
+                        drawCircle(tierColor, radius = w * 0.065f, center = Offset(w * 0.16f, h * 0.86f))
+                    }
+
+                    HeroClass.LANCER -> {
+                        // Horus Winged Sun Spear
+                        drawLine(
+                            color = Color(0xFFD97706),
+                            start = Offset(w * 0.18f, h * 0.84f),
+                            end = Offset(w * 0.68f, h * 0.32f),
+                            strokeWidth = w * 0.075f,
+                            cap = StrokeCap.Round
+                        )
+                        val spearhead = Path().apply {
+                            moveTo(w * 0.86f, h * 0.14f)
+                            lineTo(w * 0.72f, h * 0.42f)
+                            lineTo(w * 0.62f, h * 0.38f)
+                            lineTo(w * 0.58f, h * 0.28f)
+                            close()
+                        }
+                        drawPath(
+                            path = spearhead,
+                            brush = Brush.linearGradient(listOf(FrostWhite, IceCyan, tierColor))
+                        )
+                        drawPath(path = spearhead, color = WarmGold, style = Stroke(width = w * 0.035f))
+                        drawCircle(WarmGold, radius = w * 0.075f, center = Offset(w * 0.61f, h * 0.39f))
+                    }
+
+                    HeroClass.MARKSMAN -> {
+                        // Nile Composite War Bow + Ice/Gold Arrow
+                        val bow = Path().apply {
+                            moveTo(w * 0.32f, h * 0.16f)
+                            quadraticTo(w * 0.84f, h * 0.50f, w * 0.32f, h * 0.84f)
+                        }
+                        drawPath(
+                            path = bow,
+                            brush = Brush.verticalGradient(listOf(WarmGold, FurnaceOrange, WarmGold)),
+                            style = Stroke(width = w * 0.09f, cap = StrokeCap.Round)
+                        )
+                        drawLine(
+                            color = IceGlow.copy(alpha = 0.9f),
+                            start = Offset(w * 0.32f, h * 0.17f),
+                            end = Offset(w * 0.32f, h * 0.83f),
+                            strokeWidth = w * 0.03f
+                        )
+                        // Notched Arrow
+                        drawLine(
+                            color = PapyrusCream,
+                            start = Offset(w * 0.22f, h * 0.50f),
+                            end = Offset(w * 0.84f, h * 0.50f),
+                            strokeWidth = w * 0.055f,
+                            cap = StrokeCap.Round
+                        )
+                        val tip = Path().apply {
+                            moveTo(w * 0.90f, h * 0.50f)
+                            lineTo(w * 0.74f, h * 0.40f)
+                            lineTo(w * 0.74f, h * 0.60f)
+                            close()
+                        }
+                        drawPath(tip, color = tierColor)
+                    }
+                }
+            }
+
+            HeroGearSlotType.ARMOR -> {
+                // Royal Lapis & Gold Scale Cuirass (Usekh Chestplate)
+                val cuirass = Path().apply {
+                    moveTo(w * 0.28f, h * 0.18f)
+                    lineTo(w * 0.38f, h * 0.26f)
+                    lineTo(w * 0.62f, h * 0.26f)
+                    lineTo(w * 0.72f, h * 0.18f)
+                    lineTo(w * 0.84f, h * 0.34f)
+                    lineTo(w * 0.74f, h * 0.52f)
+                    lineTo(w * 0.72f, h * 0.84f)
+                    lineTo(w * 0.50f, h * 0.90f)
+                    lineTo(w * 0.28f, h * 0.84f)
+                    lineTo(w * 0.26f, h * 0.52f)
+                    lineTo(w * 0.16f, h * 0.34f)
+                    close()
+                }
+                drawPath(
+                    path = cuirass,
+                    brush = Brush.verticalGradient(listOf(Color(0xFF1E40AF), Color(0xFF0F172A)))
+                )
+                drawPath(path = cuirass, color = WarmGold, style = Stroke(width = w * 0.055f))
+
+                // Golden Broad Collar Arc
+                drawArc(
+                    brush = Brush.horizontalGradient(listOf(WarmGold, PapyrusCream, WarmGold)),
+                    startAngle = 15f,
+                    sweepAngle = 150f,
+                    useCenter = false,
+                    topLeft = Offset(w * 0.28f, h * 0.22f),
+                    size = Size(w * 0.44f, h * 0.24f),
+                    style = Stroke(width = w * 0.08f, cap = StrokeCap.Round)
+                )
+                // Central Scarab Core Jewel
+                drawCircle(
+                    brush = Brush.radialGradient(listOf(FrostWhite, tierColor)),
+                    radius = w * 0.11f,
+                    center = Offset(w * 0.50f, h * 0.58f)
+                )
+                drawCircle(
+                    color = WarmGold,
+                    radius = w * 0.125f,
+                    center = Offset(w * 0.50f, h * 0.58f),
+                    style = Stroke(width = w * 0.035f)
+                )
+            }
+
+            HeroGearSlotType.BOOTS -> {
+                // Winged Chariot Greaves
+                val greave = Path().apply {
+                    moveTo(w * 0.36f, h * 0.18f)
+                    lineTo(w * 0.62f, h * 0.18f)
+                    lineTo(w * 0.64f, h * 0.60f)
+                    lineTo(w * 0.84f, h * 0.72f)
+                    lineTo(w * 0.82f, h * 0.86f)
+                    lineTo(w * 0.26f, h * 0.86f)
+                    lineTo(w * 0.28f, h * 0.56f)
+                    close()
+                }
+                drawPath(
+                    path = greave,
+                    brush = Brush.verticalGradient(listOf(PapyrusCream, WarmGold, Color(0xFF92400E)))
+                )
+                drawPath(path = greave, color = tierColor, style = Stroke(width = w * 0.045f))
+
+                // Ankle Wing Trim
+                val wing = Path().apply {
+                    moveTo(w * 0.30f, h * 0.44f)
+                    lineTo(w * 0.14f, h * 0.28f)
+                    lineTo(w * 0.18f, h * 0.44f)
+                    lineTo(w * 0.14f, h * 0.54f)
+                    lineTo(w * 0.32f, h * 0.56f)
+                    close()
+                }
+                drawPath(wing, color = IceCyan)
+                drawCircle(tierColor, radius = w * 0.065f, center = Offset(w * 0.49f, h * 0.34f))
+            }
+        }
+    }
+}
+
 

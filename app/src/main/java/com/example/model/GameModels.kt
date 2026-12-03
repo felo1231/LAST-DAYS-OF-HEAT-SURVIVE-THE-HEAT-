@@ -258,7 +258,8 @@ data class GameState(
     val allianceId: String = "",
     val allianceTag: String = "",
     val dailyGiftLastEpochMs: Long = 0L,
-    val shopPurchasesCount: Int = 0
+    val shopPurchasesCount: Int = 0,
+    val mailInbox: List<MailMessage> = emptyList()
 )
 
 data class OfflineGainSummary(
@@ -364,6 +365,13 @@ data class ShopItemDef(
     val badgeColorHex: Long = 0xFFF6C453
 )
 
+enum class CitadelArchetype {
+    CIVILIZATION,
+    CANNON,
+    FORTRESS,
+    CASTLE
+}
+
 data class NpcCitadelInfo(
     val id: String,
     val nameEn: String,
@@ -377,7 +385,9 @@ data class NpcCitadelInfo(
     val rewardCoal: Int,
     val rewardWood: Int,
     val rewardMeat: Int,
-    val rewardXp: Int
+    val rewardXp: Int,
+    val avatarHeroId: String? = null,
+    val archetype: CitadelArchetype = CitadelArchetype.CASTLE
 )
 
 enum class FlyResourceType { MEAT, WOOD, COAL, IRON, GEMS }
@@ -391,5 +401,50 @@ data class ResourceFlyEvent(
     val isConsumption: Boolean = false,
     val createdAtMs: Long = System.currentTimeMillis()
 )
+
+enum class MailCategory { BATTLE, SYSTEM, MESSAGES }
+
+@JsonClass(generateAdapter = true)
+data class MailMessage(
+    val id: String,
+    val category: MailCategory,
+    val titleEn: String,
+    val titleAr: String,
+    val bodyEn: String,
+    val bodyAr: String,
+    val detailLinesEn: List<String> = emptyList(),
+    val detailLinesAr: List<String> = emptyList(),
+    val isVictory: Boolean? = null,
+    val rewardGems: Int = 0,
+    val rewardCoal: Int = 0,
+    val rewardWood: Int = 0,
+    val rewardMeat: Int = 0,
+    val rewardIron: Int = 0,
+    val rewardXp: Int = 0,
+    val rewardSilverKeys: Int = 0,
+    val claimed: Boolean = false,
+    val read: Boolean = false,
+    val timestampMs: Long = System.currentTimeMillis()
+)
+
+data class MiniMarchBattle(
+    val id: String,
+    val marchId: String,
+    val targetNameEn: String,
+    val targetNameAr: String,
+    val nodeType: WorldNodeType,
+    val level: Int,
+    val heroIds: List<String>,
+    val allyPower: Int,
+    val enemyPower: Int,
+    val troopCount: Int,
+    val phaseSec: Int = 6,
+    val maxPhaseSec: Int = 6,
+    val isVictory: Boolean = true,
+    val isGathering: Boolean = false,
+    val lootSummaryEn: String = "",
+    val lootSummaryAr: String = ""
+)
+
 
 

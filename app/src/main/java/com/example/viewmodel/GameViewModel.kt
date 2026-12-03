@@ -51,10 +51,14 @@ data class UiModalState(
     val showChatModal: Boolean = false,
     val chatInitialTab: Int = 0,
     val showAllianceModal: Boolean = false,
+    val showSignInModal: Boolean = false,
+    val showSignInRewardDialog: Boolean = false,
+    val showMailModal: Boolean = false,
     val selectedWorldNodeId: String? = null,
     val offlineSummary: OfflineGainSummary? = null,
     val lastGachaResult: GachaPullResult? = null,
     val battleSession: BattleSession? = null,
+    val activeMiniBattle: MiniMarchBattle? = null,
     val resourceFlyEvents: List<ResourceFlyEvent> = emptyList(),
     val syncStatus: CloudSyncStatus = CloudSyncStatus.IDLE,
     val chiefName: String = "Pharaoh Chief",
@@ -65,9 +69,11 @@ data class UiModalState(
 class GameViewModel(
     private val repository: SaveRepository,
     private val cloudRepository: CloudRepository,
-    val currentUserId: String,
+    val currentUserId: String?,
     initialDisplayName: String
 ) : ViewModel() {
+
+    val isSignedIn: Boolean get() = !currentUserId.isNullOrBlank()
 
     private val _gameState = MutableStateFlow(GameCatalog.initialState())
     val gameState: StateFlow<GameState> = _gameState.asStateFlow()
@@ -77,74 +83,94 @@ class GameViewModel(
     )
     val uiState: StateFlow<UiModalState> = _uiState.asStateFlow()
 
-    val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> = cloudRepository.observeLeaderboard()
-        .map<List<LeaderboardEntry>, UiState<List<LeaderboardEntry>>> { UiState.Success(it) }
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            val rootError = firestoreError ?: error
-            Log.w("GameViewModel", "Error observing leaderboard", rootError)
-            emit(UiState.Error(rootError.message ?: "Failed to load leaderboard"))
+    val leaderboardState: StateFlow<UiState<List<LeaderboardEntry>>> = (
+        if (currentUserId.isNullOrBlank()) {
+            flowOf(UiState.Success(emptyList()))
+        } else {
+            cloudRepository.observeLeaderboard()
+                .map<List<LeaderboardEntry>, UiState<List<LeaderboardEntry>>> { UiState.Success(it) }
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    val rootError = firestoreError ?: error
+                    Log.w("GameViewModel", "Error observing leaderboard", rootError)
+                    emit(UiState.Error(rootError.message ?: "Failed to load leaderboard"))
+                }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = UiState.Loading
-        )
+    ).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = if (currentUserId.isNullOrBlank()) UiState.Success(emptyList()) else UiState.Loading
+    )
 
-    val worldCitadelsState: StateFlow<List<WorldCitadel>> = cloudRepository.observeWorldCitadels()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w("GameViewModel", "Error observing world citadels", firestoreError ?: error)
-            emit(emptyList())
+    val worldCitadelsState: StateFlow<List<WorldCitadel>> = (
+        if (currentUserId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else {
+            cloudRepository.observeWorldCitadels()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("GameViewModel", "Error observing world citadels", firestoreError ?: error)
+                    emit(emptyList())
+                }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+    ).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
 
-    val alliancesState: StateFlow<List<AllianceInfo>> = cloudRepository.observeAlliances()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w("GameViewModel", "Error observing alliances", firestoreError ?: error)
-            emit(emptyList())
+    val alliancesState: StateFlow<List<AllianceInfo>> = (
+        if (currentUserId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else {
+            cloudRepository.observeAlliances()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("GameViewModel", "Error observing alliances", firestoreError ?: error)
+                    emit(emptyList())
+                }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+    ).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
 
-    val worldChatState: StateFlow<List<ChatMessage>> = cloudRepository.observeWorldChat()
-        .catch { error ->
-            val firestoreError = generateSequence(error) { it.cause }
-                .filterIsInstance<FirebaseFirestoreException>()
-                .firstOrNull()
-            if (firestoreError == null && error is CancellationException) throw error
-            Log.w("GameViewModel", "Error observing world chat", firestoreError ?: error)
-            emit(emptyList())
+    val worldChatState: StateFlow<List<ChatMessage>> = (
+        if (currentUserId.isNullOrBlank()) {
+            flowOf(emptyList())
+        } else {
+            cloudRepository.observeWorldChat()
+                .catch { error ->
+                    val firestoreError = generateSequence(error) { it.cause }
+                        .filterIsInstance<FirebaseFirestoreException>()
+                        .firstOrNull()
+                    if (firestoreError == null && error is CancellationException) throw error
+                    Log.w("GameViewModel", "Error observing world chat", firestoreError ?: error)
+                    emit(emptyList())
+                }
         }
-        .stateIn(
-            scope = viewModelScope,
-            started = SharingStarted.WhileSubscribed(5000L),
-            initialValue = emptyList()
-        )
+    ).stateIn(
+        scope = viewModelScope,
+        started = SharingStarted.WhileSubscribed(5000L),
+        initialValue = emptyList()
+    )
 
     @OptIn(kotlinx.coroutines.ExperimentalCoroutinesApi::class)
     val allianceChatState: StateFlow<List<ChatMessage>> = _gameState
         .map { it.allianceId }
         .distinctUntilChanged()
         .flatMapLatest { allianceId ->
-            if (allianceId.isBlank()) {
+            if (currentUserId.isNullOrBlank() || allianceId.isBlank()) {
                 flowOf(emptyList())
             } else {
                 cloudRepository.observeAllianceChat(allianceId)
@@ -175,10 +201,14 @@ class GameViewModel(
 
     init {
         viewModelScope.launch {
-            val (hasLocal, localLoaded) = withContext(Dispatchers.IO) {
-                repository.hasLocalSave() to repository.load()
+            val (hasLocal, localLoaded, guestFallback) = withContext(Dispatchers.IO) {
+                val has = repository.hasLocalSave()
+                val loaded = repository.load()
+                val guest = if (!has && isSignedIn) repository.loadGuestSaveIfPresent() else null
+                Triple(has, loaded, guest)
             }
-            val (withOffline, summary) = repository.calculateOfflineGains(localLoaded)
+            val initialBase = if (!hasLocal && guestFallback != null) guestFallback else localLoaded
+            val (withOffline, summary) = repository.calculateOfflineGains(initialBase)
             _gameState.value = withOffline
             SoundEffects.enabled = withOffline.soundEnabled
             isLocalLoaded = true
@@ -186,31 +216,74 @@ class GameViewModel(
                 _uiState.update { it.copy(offlineSummary = summary) }
             }
             startSimulationLoop()
-            bootstrapFromCloud(localLoaded, hasLocal)
+            val uid = currentUserId
+            if (!uid.isNullOrBlank()) {
+                bootstrapFromCloud(uid, localLoaded, hasLocal, guestFallback)
+            }
         }
     }
 
-    private suspend fun bootstrapFromCloud(localLoaded: GameState, hasLocal: Boolean) {
+    private suspend fun bootstrapFromCloud(
+        uid: String,
+        localLoaded: GameState,
+        hasLocal: Boolean,
+        guestFallback: GameState?
+    ) {
         _uiState.update { it.copy(syncStatus = CloudSyncStatus.SYNCING) }
 
-        val remoteName = cloudRepository.loadChiefName(currentUserId).getOrNull()
+        val remoteName = cloudRepository.loadChiefName(uid).getOrNull()
         if (!remoteName.isNullOrBlank()) {
             _uiState.update { it.copy(chiefName = remoteName) }
         }
 
-        val cloudResult = cloudRepository.loadCloudSave(currentUserId)
+        val cloudResult = cloudRepository.loadCloudSave(uid)
         val cloudState = cloudResult.getOrNull()
 
+        var resolved = _gameState.value
         if (cloudState != null && (!hasLocal || cloudState.lastSavedEpochMs > localLoaded.lastSavedEpochMs + 2000L)) {
             val (cloudWithOffline, cloudSummary) = repository.calculateOfflineGains(cloudState)
-            _gameState.value = cloudWithOffline
-            SoundEffects.enabled = cloudWithOffline.soundEnabled
+            resolved = cloudWithOffline
+            _gameState.value = resolved
+            SoundEffects.enabled = resolved.soundEnabled
             withContext(Dispatchers.IO) {
-                repository.save(cloudWithOffline)
+                repository.save(resolved)
+                if (guestFallback != null) repository.clearGuestSave()
             }
             if (cloudSummary != null) {
                 _uiState.update { it.copy(offlineSummary = cloudSummary) }
             }
+        } else if (!hasLocal && guestFallback != null) {
+            withContext(Dispatchers.IO) {
+                repository.save(resolved)
+                repository.clearGuestSave()
+            }
+        }
+
+        // Grant one-time Google Sign-In Royal Reward Pack if not claimed yet
+        if (!resolved.quests.claimedChapterMissions.contains(GameCatalog.SIGN_IN_REWARD_MISSION_KEY)) {
+            val pack = GameCatalog.signInRewardPack
+            val rewarded = resolved.copy(
+                resources = resolved.resources.copy(
+                    gems = resolved.resources.gems + pack.gems,
+                    goldKeys = resolved.resources.goldKeys + pack.goldKeys,
+                    speedupsMin = resolved.resources.speedupsMin + pack.speedupsMin,
+                    heroXp = resolved.resources.heroXp + pack.heroXp,
+                    coal = resolved.resources.coal + pack.coal
+                ),
+                quests = resolved.quests.copy(
+                    claimedChapterMissions = resolved.quests.claimedChapterMissions + GameCatalog.SIGN_IN_REWARD_MISSION_KEY
+                )
+            )
+            _gameState.value = rewarded
+            withContext(Dispatchers.IO) { repository.save(rewarded) }
+            SoundEffects.play(SfxType.GACHA)
+            emitFlyEvents(
+                listOf(
+                    ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.GEMS, 0.50f, 0.30f, pack.gems),
+                    ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.COAL, 0.58f, 0.35f, pack.coal)
+                )
+            )
+            _uiState.update { it.copy(showSignInRewardDialog = true) }
         }
 
         syncCloudInternal(publishLeaderboard = true)
@@ -226,7 +299,7 @@ class GameViewModel(
                     val snap = _gameState.value
                     withContext(Dispatchers.IO) { repository.save(snap) }
                 }
-                if (tickCount % 20 == 0) {
+                if (tickCount % 20 == 0 && isSignedIn) {
                     syncCloudNow(silent = true)
                 }
             }
@@ -239,12 +312,16 @@ class GameViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             repository.save(snap)
         }
-        if (syncCloud) {
+        if (syncCloud && isSignedIn) {
             syncCloudNow(silent = true)
         }
     }
 
     fun syncCloudNow(silent: Boolean = false) {
+        if (!isSignedIn) {
+            if (!silent) setSignInModal(true)
+            return
+        }
         viewModelScope.launch {
             val ok = syncCloudInternal(publishLeaderboard = true)
             if (!silent) {
@@ -258,19 +335,24 @@ class GameViewModel(
     }
 
     private suspend fun syncCloudInternal(publishLeaderboard: Boolean): Boolean = cloudSyncMutex.withLock {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            _uiState.update { it.copy(syncStatus = CloudSyncStatus.IDLE) }
+            return@withLock false
+        }
         _uiState.update { it.copy(syncStatus = CloudSyncStatus.SYNCING) }
         val snap = _gameState.value.copy(lastSavedEpochMs = System.currentTimeMillis())
         val power = GameCatalog.computeTotalPower(snap)
         val devScore = GameCatalog.computeDevelopmentScore(snap)
         val chiefName = _uiState.value.chiefName
-        val saveRes = cloudRepository.saveCloudState(currentUserId, snap, power)
+        val saveRes = cloudRepository.saveCloudState(uid, snap, power)
         val lbRes = if (publishLeaderboard) {
-            cloudRepository.upsertLeaderboardEntry(currentUserId, chiefName, snap, power, devScore)
+            cloudRepository.upsertLeaderboardEntry(uid, chiefName, snap, power, devScore)
         } else {
             Result.success(Unit)
         }
         if (publishLeaderboard) {
-            cloudRepository.upsertWorldCitadel(currentUserId, chiefName, snap, power)
+            cloudRepository.upsertWorldCitadel(uid, chiefName, snap, power)
         }
         val ok = saveRes.isSuccess && lbRes.isSuccess
         _uiState.update { it.copy(syncStatus = if (ok) CloudSyncStatus.SYNCED else CloudSyncStatus.ERROR) }
@@ -347,7 +429,7 @@ class GameViewModel(
     fun setLeaderboardModal(open: Boolean) {
         SoundEffects.play(SfxType.TAP)
         _uiState.update { it.copy(showLeaderboardModal = open) }
-        if (open) syncCloudNow(silent = true)
+        if (open && isSignedIn) syncCloudNow(silent = true)
     }
 
     fun setShopModal(open: Boolean) {
@@ -368,6 +450,22 @@ class GameViewModel(
     fun setAllianceModal(open: Boolean) {
         SoundEffects.play(SfxType.TAP)
         _uiState.update { it.copy(showAllianceModal = open) }
+    }
+
+    fun flushLocalSaveSync() {
+        if (!isLocalLoaded) return
+        repository.save(_gameState.value)
+    }
+
+    fun setSignInModal(open: Boolean) {
+        SoundEffects.play(SfxType.TAP)
+        if (open) flushLocalSaveSync()
+        _uiState.update { it.copy(showSignInModal = open) }
+    }
+
+    fun dismissSignInRewardDialog() {
+        SoundEffects.play(SfxType.REWARD)
+        _uiState.update { it.copy(showSignInRewardDialog = false) }
     }
 
     fun updateChiefName(newName: String) {
@@ -457,6 +555,11 @@ class GameViewModel(
 
     // --- Alliances & Live Chat ---
     fun createAlliance(name: String, tag: String, description: String, bannerColorHex: Long) {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            setSignInModal(true)
+            return
+        }
         val cleanName = name.trim().take(32)
         val cleanTag = tag.trim().uppercase().take(5)
         if (cleanName.length < 2 || cleanTag.length < 2) {
@@ -468,7 +571,7 @@ class GameViewModel(
         val chiefName = _uiState.value.chiefName
         viewModelScope.launch {
             val res = cloudRepository.createAlliance(
-                userId = currentUserId,
+                userId = uid,
                 leaderName = chiefName,
                 name = cleanName,
                 tag = cleanTag,
@@ -488,15 +591,20 @@ class GameViewModel(
     }
 
     fun joinAlliance(alliance: AllianceInfo) {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            setSignInModal(true)
+            return
+        }
         val state = _gameState.value
         if (state.allianceId == alliance.allianceId) return
         val power = GameCatalog.computeTotalPower(state)
         viewModelScope.launch {
             val currentAlliance = alliancesState.value.firstOrNull { it.allianceId == state.allianceId }
             if (currentAlliance != null) {
-                cloudRepository.leaveAlliance(currentUserId, currentAlliance, power)
+                cloudRepository.leaveAlliance(uid, currentAlliance, power)
             }
-            val res = cloudRepository.joinAlliance(currentUserId, alliance, power)
+            val res = cloudRepository.joinAlliance(uid, alliance, power)
             res.onSuccess {
                 SoundEffects.play(SfxType.REWARD)
                 _gameState.update { it.copy(allianceId = alliance.allianceId, allianceTag = alliance.tag) }
@@ -509,13 +617,18 @@ class GameViewModel(
     }
 
     fun leaveCurrentAlliance() {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            setSignInModal(true)
+            return
+        }
         val state = _gameState.value
         if (state.allianceId.isBlank()) return
         val alliance = alliancesState.value.firstOrNull { it.allianceId == state.allianceId }
         val power = GameCatalog.computeTotalPower(state)
         viewModelScope.launch {
             if (alliance != null) {
-                val res = cloudRepository.leaveAlliance(currentUserId, alliance, power)
+                val res = cloudRepository.leaveAlliance(uid, alliance, power)
                 if (res.isFailure) {
                     showBanner("Leader cannot leave while members remain.", "لا يمكن للقائد المغادرة مع وجود أعضاء آخرين.")
                     return@launch
@@ -529,6 +642,11 @@ class GameViewModel(
     }
 
     fun sendWorldChat(text: String) {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            setSignInModal(true)
+            return
+        }
         val clean = text.trim()
         if (clean.isEmpty()) return
         val snap = _gameState.value
@@ -536,7 +654,7 @@ class GameViewModel(
         SoundEffects.play(SfxType.TAP)
         viewModelScope.launch {
             val res = cloudRepository.sendWorldChat(
-                userId = currentUserId,
+                userId = uid,
                 senderName = chiefName,
                 avatarHeroId = snap.avatarHeroId,
                 allianceTag = snap.allianceTag,
@@ -549,6 +667,11 @@ class GameViewModel(
     }
 
     fun sendAllianceChat(text: String) {
+        val uid = currentUserId
+        if (uid.isNullOrBlank()) {
+            setSignInModal(true)
+            return
+        }
         val clean = text.trim()
         if (clean.isEmpty()) return
         val snap = _gameState.value
@@ -561,7 +684,7 @@ class GameViewModel(
         viewModelScope.launch {
             val res = cloudRepository.sendAllianceChat(
                 alliance = alliance,
-                userId = currentUserId,
+                userId = uid,
                 senderName = chiefName,
                 avatarHeroId = snap.avatarHeroId,
                 text = clean
@@ -578,28 +701,58 @@ class GameViewModel(
             showBanner("Max march slots reached! Upgrade Watchtower.", "بلغت الحد الأقصى للمسيرات! قم بترقية برج المراقبة.")
             return
         }
-        val marchSec = 12
+        val marchSec = 10
+        val marchId = "m_${System.currentTimeMillis()}"
+        val infSent = (state.troops.infantry / 2).coerceAtLeast(10)
+        val lanSent = (state.troops.lancers / 2).coerceAtLeast(5)
+        val mrkSent = (state.troops.marksmen / 2).coerceAtLeast(5)
+        val enemyPower = npc?.power ?: (cloudCitadel?.totalPower?.toInt() ?: 1200)
+        val allyPower = GameCatalog.computeTotalPower(state)
+        val isWin = allyPower >= (enemyPower * 0.50).roundToInt()
+        val targetEn = npc?.nameEn ?: cloudCitadel?.chiefName ?: "Rival Citadel"
+        val targetAr = npc?.nameAr ?: cloudCitadel?.chiefName ?: "قلعة منافسة"
+
         SoundEffects.play(SfxType.UPGRADE)
         _gameState.update { s ->
             s.copy(
                 marches = s.marches + MarchTask(
-                    id = "m_${System.currentTimeMillis()}",
+                    id = marchId,
                     nodeId = citadelId,
                     nodeType = if (npc != null && npc.furnaceLevel >= 5) WorldNodeType.YETI_BOSS else WorldNodeType.FROST_BEAST,
-                    nodeLevel = npc?.furnaceLevel ?: (cloudCitadel?.furnaceLevel?.toInt() ?: 2),
+                    nodeLevel = (npc?.furnaceLevel ?: cloudCitadel?.furnaceLevel?.toInt() ?: 2).coerceIn(1, 15),
                     heroIds = s.formationHeroIds.take(3),
-                    infantrySent = (s.troops.infantry / 2).coerceAtLeast(10),
-                    lancersSent = (s.troops.lancers / 2).coerceAtLeast(5),
-                    marksmenSent = (s.troops.marksmen / 2).coerceAtLeast(5),
+                    infantrySent = infSent,
+                    lancersSent = lanSent,
+                    marksmenSent = mrkSent,
                     remainingSec = marchSec,
                     totalSec = marchSec,
                     returning = false
                 )
             )
         }
-        val targetName = npc?.let { if (state.language == AppLang.AR) it.nameAr else it.nameEn }
-            ?: cloudCitadel?.chiefName
-            ?: "Citadel"
+        _uiState.update { ui ->
+            ui.copy(
+                activeMiniBattle = MiniMarchBattle(
+                    id = "mb_$marchId",
+                    marchId = marchId,
+                    targetNameEn = targetEn,
+                    targetNameAr = targetAr,
+                    nodeType = if (npc != null && npc.furnaceLevel >= 5) WorldNodeType.YETI_BOSS else WorldNodeType.FROST_BEAST,
+                    level = npc?.furnaceLevel ?: (cloudCitadel?.furnaceLevel?.toInt() ?: 2),
+                    heroIds = state.formationHeroIds.take(3),
+                    allyPower = allyPower,
+                    enemyPower = enemyPower,
+                    troopCount = infSent + lanSent + mrkSent,
+                    phaseSec = 6,
+                    maxPhaseSec = 6,
+                    isVictory = isWin,
+                    isGathering = false,
+                    lootSummaryEn = if (isWin) "+500 Coal • +450 Wood • +500 XP" else "Tactical Retreat • +80 XP",
+                    lootSummaryAr = if (isWin) "+500 فحم • +450 خشب • +500 خبرة" else "انسحاب تكتيكي • +80 خبرة"
+                )
+            )
+        }
+        val targetName = if (state.language == AppLang.AR) targetAr else targetEn
         showBanner("Expedition marching toward $targetName!", "انطلقت الحملة نحو $targetName!")
     }
 
@@ -803,7 +956,7 @@ class GameViewModel(
             val doubleRations = updatedOrders.any { it.type == ChiefOrderType.DOUBLE_RATIONS && it.activeRemainingSec > 0 }
             val festivities = updatedOrders.any { it.type == ChiefOrderType.FESTIVITIES && it.activeRemainingSec > 0 }
 
-            // 8. World Map Marches
+            // 8. World Map Marches + Battle & Gathering Mail Reports
             var extraMeat = 0.0
             var extraWood = 0.0
             var extraCoal = 0.0
@@ -811,6 +964,22 @@ class GameViewModel(
             var extraXp = 0
             var extraSilverKeys = 0
             var huntsDone = 0
+            val newMails = mutableListOf<MailMessage>()
+            val playerPowerNow = GameCatalog.computeTotalPower(state)
+
+            if (triggerBlizzardSound) {
+                newMails += MailMessage(
+                    id = "sys_blizz_${System.currentTimeMillis()}",
+                    category = MailCategory.SYSTEM,
+                    titleEn = "Frost Khamaseen Storm Alert!",
+                    titleAr = "تحذير: عاصفة الخماسين المتجمدة!",
+                    bodyEn = "Temperatures across Kemet have plunged. Activate Ra Overdrive on your Solar Obelisk to protect workers.",
+                    bodyAr = "انخفضت درجات الحرارة بشدة في أنحاء كيميت! فعّل أقصى طاقة لمسلّة الشمس لحماية رعاياك.",
+                    read = false,
+                    timestampMs = System.currentTimeMillis()
+                )
+            }
+
             val updatedMarches = state.marches.mapNotNull { m ->
                 val rem = m.remainingSec - 1
                 if (rem <= 0) {
@@ -818,31 +987,120 @@ class GameViewModel(
                         // Arrived at target -> start returning
                         m.copy(returning = true, remainingSec = m.totalSec)
                     } else {
-                        // Returned home -> collect loot!
+                        // Returned home -> collect loot & issue Battle / Gathering Report!
                         huntsDone++
                         triggerUpgradeSound = true
-                        when (m.nodeType) {
-                            WorldNodeType.POLAR_BEAR -> {
-                                extraMeat += 140 * m.nodeLevel
-                                extraXp += 80 * m.nodeLevel
-                                if (Random.nextFloat() < 0.55f) extraSilverKeys++
+                        val targetNode = state.worldNodes.firstOrNull { it.id == m.nodeId }
+                        val targetNpc = GameCatalog.npcCitadels.firstOrNull { it.id == m.nodeId }
+                        val isMine = m.nodeType == WorldNodeType.COAL_VEIN ||
+                            m.nodeType == WorldNodeType.ANCIENT_TIMBER ||
+                            m.nodeType == WorldNodeType.IRON_DEPOSIT
+                        val reqPow = targetNode?.powerReq ?: targetNpc?.power ?: GameCatalog.worldNodePowerReq(m.nodeType, m.nodeLevel)
+                        val isVictory = isMine || playerPowerNow >= (reqPow * 0.55).roundToInt()
+
+                        var mMeat = 0
+                        var mWood = 0
+                        var mCoal = 0
+                        var mIron = 0
+                        var mXp = 0
+                        var mKeys = 0
+
+                        if (isVictory) {
+                            when (m.nodeType) {
+                                WorldNodeType.POLAR_BEAR -> {
+                                    mMeat = 140 * m.nodeLevel
+                                    mXp = 80 * m.nodeLevel
+                                    if (Random.nextFloat() < 0.65f) mKeys = 1
+                                }
+                                WorldNodeType.FROST_BEAST -> {
+                                    mMeat = 180 * m.nodeLevel
+                                    mCoal = 120 * m.nodeLevel
+                                    mXp = 130 * m.nodeLevel
+                                    mKeys = if (m.nodeLevel >= 20) 2 else 1
+                                }
+                                WorldNodeType.YETI_BOSS -> {
+                                    mMeat = 420 * m.nodeLevel
+                                    mIron = 260 * m.nodeLevel
+                                    mXp = 420 * m.nodeLevel
+                                    mKeys = 1 + (m.nodeLevel / 4)
+                                }
+                                WorldNodeType.COAL_VEIN -> mCoal = 220 * m.nodeLevel
+                                WorldNodeType.ANCIENT_TIMBER -> mWood = 240 * m.nodeLevel
+                                WorldNodeType.IRON_DEPOSIT -> mIron = 190 * m.nodeLevel
                             }
-                            WorldNodeType.FROST_BEAST -> {
-                                extraMeat += 180 * m.nodeLevel
-                                extraCoal += 120 * m.nodeLevel
-                                extraXp += 130 * m.nodeLevel
-                                extraSilverKeys++
-                            }
-                            WorldNodeType.YETI_BOSS -> {
-                                extraMeat += 360
-                                extraIron += 240
-                                extraXp += 420
-                                extraSilverKeys += 2
-                            }
-                            WorldNodeType.COAL_VEIN -> extraCoal += 220 * m.nodeLevel
-                            WorldNodeType.ANCIENT_TIMBER -> extraWood += 240 * m.nodeLevel
-                            WorldNodeType.IRON_DEPOSIT -> extraIron += 180 * m.nodeLevel
+                        } else {
+                            mXp = 60 + m.nodeLevel * 10
                         }
+
+                        extraMeat += mMeat
+                        extraWood += mWood
+                        extraCoal += mCoal
+                        extraIron += mIron
+                        extraXp += mXp
+                        extraSilverKeys += mKeys
+
+                        val troopsSentTotal = m.infantrySent + m.lancersSent + m.marksmenSent
+                        val injured = if (isMine) 0 else if (isVictory) (troopsSentTotal * 0.06).roundToInt() else (troopsSentTotal * 0.24).roundToInt()
+                        val survivorsCount = (troopsSentTotal - injured).coerceAtLeast(1)
+                        val targetLabelEn = targetNpc?.nameEn ?: when (m.nodeType) {
+                            WorldNodeType.POLAR_BEAR -> "Frost Nile Crocodile Lv.${m.nodeLevel}"
+                            WorldNodeType.FROST_BEAST -> "Glacial Anubis Beast Lv.${m.nodeLevel}"
+                            WorldNodeType.YETI_BOSS -> "Giant Cryo Sphinx Lv.${m.nodeLevel}"
+                            WorldNodeType.COAL_VEIN -> "Desert Coal Vein Lv.${m.nodeLevel}"
+                            WorldNodeType.ANCIENT_TIMBER -> "Frozen Nile Timber Lv.${m.nodeLevel}"
+                            WorldNodeType.IRON_DEPOSIT -> "Nubian Iron Deposit Lv.${m.nodeLevel}"
+                        }
+                        val targetLabelAr = targetNpc?.nameAr ?: when (m.nodeType) {
+                            WorldNodeType.POLAR_BEAR -> "وحش تمساح النيل (م.${m.nodeLevel})"
+                            WorldNodeType.FROST_BEAST -> "وحش أنوبيس الجليدي (م.${m.nodeLevel})"
+                            WorldNodeType.YETI_BOSS -> "زعيم عملاق أبو الهول (م.${m.nodeLevel})"
+                            WorldNodeType.COAL_VEIN -> "منجم فحم الصحراء (م.${m.nodeLevel})"
+                            WorldNodeType.ANCIENT_TIMBER -> "غابة أخشاب النيل (م.${m.nodeLevel})"
+                            WorldNodeType.IRON_DEPOSIT -> "منجم حديد النوبة (م.${m.nodeLevel})"
+                        }
+                        val lootLineEn = buildString {
+                            if (mMeat > 0) append("+$mMeat Meat ")
+                            if (mWood > 0) append("+$mWood Wood ")
+                            if (mCoal > 0) append("+$mCoal Coal ")
+                            if (mIron > 0) append("+$mIron Iron ")
+                            if (mXp > 0) append("+$mXp XP ")
+                            if (mKeys > 0) append("+${mKeys}x Key")
+                        }.trim()
+                        val lootLineAr = buildString {
+                            if (mMeat > 0) append("+$mMeat لحم ")
+                            if (mWood > 0) append("+$mWood خشب ")
+                            if (mCoal > 0) append("+$mCoal فحم ")
+                            if (mIron > 0) append("+$mIron حديد ")
+                            if (mXp > 0) append("+$mXp خبرة ")
+                            if (mKeys > 0) append("+${mKeys} مفتاح")
+                        }.trim()
+
+                        newMails += MailMessage(
+                            id = "rep_${m.id}_${System.currentTimeMillis()}",
+                            category = MailCategory.BATTLE,
+                            titleEn = if (isMine) "Gathering Complete: $targetLabelEn" else if (isVictory) "Victory: $targetLabelEn" else "Defeat: $targetLabelEn",
+                            titleAr = if (isMine) "اكتمل الجمع: $targetLabelAr" else if (isVictory) "انتصار: $targetLabelAr" else "هزيمة: $targetLabelAr",
+                            bodyEn = if (isMine) "Your gatherers returned safely with resources: $lootLineEn"
+                            else if (isVictory) "Commander, our troops crushed $targetLabelEn! Loot secured: $lootLineEn"
+                            else "Enemy $targetLabelEn (Power $reqPow) proved too strong. Troops retreated to heal.",
+                            bodyAr = if (isMine) "عادت فرقة الجمع بالخيرات: $lootLineAr"
+                            else if (isVictory) "يا مولاي، سحقت قواتنا $targetLabelAr! الغنائم: $lootLineAr"
+                            else "العدو $targetLabelAr (قوة $reqPow) كان أقوى من التشكيل الحالي وعادت القوات.",
+                            detailLinesEn = listOf(
+                                "Power: $playerPowerNow vs Enemy: $reqPow",
+                                "Troops Sent: $troopsSentTotal • Returned Ready: $survivorsCount • Lightly Injured: $injured",
+                                if (lootLineEn.isNotBlank()) "Rewards: $lootLineEn" else "Upgrade heroes & barracks to prevail"
+                            ),
+                            detailLinesAr = listOf(
+                                "قوتك: $playerPowerNow مقابل قوة الهدف: $reqPow",
+                                "الجنود المرسلون: $troopsSentTotal • العائدون: $survivorsCount • إصابات طفيفة: $injured",
+                                if (lootLineAr.isNotBlank()) "الغنائم المحصلة: $lootLineAr" else "طور الأبطال والثكنات قبل المعاودة"
+                            ),
+                            isVictory = isVictory,
+                            claimed = true,
+                            read = false,
+                            timestampMs = System.currentTimeMillis()
+                        )
                         null
                     }
                 } else {
@@ -952,8 +1210,14 @@ class GameViewModel(
                 )
             }
 
-            // Refresh world nodes periodically if fewer than 6
-            val worldNodes = if (state.worldNodes.size < 6) GameCatalog.generateWorldNodes() else state.worldNodes
+            // Refresh world nodes automatically when upgrading to the expanded Lv.40 Beast / Lv.15 Boss / Lv.8 Mine layout
+            val worldNodes = if (state.worldNodes.size < 24) GameCatalog.generateWorldNodes() else state.worldNodes
+            val baseInbox = if (state.mailInbox.isEmpty() && !state.quests.claimedChapterMissions.contains("__init_mail__")) {
+                GameCatalog.initialMailInbox()
+            } else {
+                state.mailInbox
+            }
+            val mergedInbox = if (newMails.isEmpty()) baseInbox else (newMails + baseInbox).take(40)
 
             state.copy(
                 dayTimeMinutes = wrappedMinutes,
@@ -978,11 +1242,15 @@ class GameViewModel(
                 trainingQueue = trainingQueue,
                 marches = updatedMarches,
                 worldNodes = worldNodes,
+                mailInbox = mergedInbox,
                 quests = state.quests.copy(
                     upgradesCompleted = state.quests.upgradesCompleted + completedUpgrades,
                     techsResearched = state.quests.techsResearched + techsCompleted,
                     huntsCompleted = state.quests.huntsCompleted + huntsDone,
-                    troopsTrained = state.quests.troopsTrained + trainedNow
+                    troopsTrained = state.quests.troopsTrained + trainedNow,
+                    claimedChapterMissions = if (state.mailInbox.isEmpty() && !state.quests.claimedChapterMissions.contains("__init_mail__")) {
+                        state.quests.claimedChapterMissions + "__init_mail__"
+                    } else state.quests.claimedChapterMissions
                 )
             )
         }
@@ -990,7 +1258,7 @@ class GameViewModel(
         if (triggerBlizzardSound) SoundEffects.play(SfxType.BLIZZARD)
         else if (triggerUpgradeSound) SoundEffects.play(SfxType.UPGRADE)
 
-        // Prune expired fly events and emit real-time economy collection/consumption animations
+        // Prune expired fly events, advance Mini Live Battle View, and emit economy collection/consumption animations
         val now = System.currentTimeMillis()
         val snap = _gameState.value
         val newEconomyEvents = mutableListOf<ResourceFlyEvent>()
@@ -1033,8 +1301,14 @@ class GameViewModel(
         }
         _uiState.update { ui ->
             val kept = ui.resourceFlyEvents.filter { now - it.createdAtMs < 1100L }
-            if (kept.size == ui.resourceFlyEvents.size && newEconomyEvents.isEmpty()) ui
-            else ui.copy(resourceFlyEvents = (kept + newEconomyEvents).takeLast(14))
+            val nextMini = ui.activeMiniBattle?.let { mb ->
+                val nextPhase = mb.phaseSec - 1
+                if (nextPhase <= -3) null else mb.copy(phaseSec = nextPhase)
+            }
+            ui.copy(
+                resourceFlyEvents = if (kept.size == ui.resourceFlyEvents.size && newEconomyEvents.isEmpty()) ui.resourceFlyEvents else (kept + newEconomyEvents).takeLast(14),
+                activeMiniBattle = nextMini
+            )
         }
     }
 
@@ -1800,7 +2074,7 @@ class GameViewModel(
         _uiState.update { it.copy(battleSession = null) }
     }
 
-    // --- World Map Marches ---
+    // --- World Map Marches, Radar Scanner, Mini Battle View & Mailbox ---
     fun dispatchMarch(nodeId: String) {
         val state = _gameState.value
         if (state.marches.size >= GameCatalog.maxMarchSlots(state)) {
@@ -1809,30 +2083,234 @@ class GameViewModel(
         }
         val node = state.worldNodes.firstOrNull { it.id == nodeId } ?: return
         val totalPower = GameCatalog.computeTotalPower(state)
-        if (totalPower < node.powerReq * 0.45 && (node.type == WorldNodeType.POLAR_BEAR || node.type == WorldNodeType.FROST_BEAST || node.type == WorldNodeType.YETI_BOSS)) {
-            showBanner("Power too low! Upgrade heroes & troops.", "القوة منخفضة! طور الأبطال والقوات.")
-            return
+        val isMine = node.type == WorldNodeType.COAL_VEIN ||
+            node.type == WorldNodeType.ANCIENT_TIMBER ||
+            node.type == WorldNodeType.IRON_DEPOSIT
+        val isVictory = isMine || totalPower >= (node.powerReq * 0.55).roundToInt()
+
+        val marchSec = (6 + (node.level / 4)).coerceIn(6, 16)
+        val marchId = "m_${System.currentTimeMillis()}"
+        val infSent = (state.troops.infantry / 2).coerceAtLeast(10)
+        val lanSent = (state.troops.lancers / 2).coerceAtLeast(5)
+        val mrkSent = (state.troops.marksmen / 2).coerceAtLeast(5)
+
+        val targetEn = when (node.type) {
+            WorldNodeType.POLAR_BEAR -> "Frost Nile Crocodile Lv.${node.level}"
+            WorldNodeType.FROST_BEAST -> "Glacial Anubis Beast Lv.${node.level}"
+            WorldNodeType.YETI_BOSS -> "Giant Cryo Sphinx Lv.${node.level}"
+            WorldNodeType.COAL_VEIN -> "Coal Vein Lv.${node.level}"
+            WorldNodeType.ANCIENT_TIMBER -> "Ancient Timber Lv.${node.level}"
+            WorldNodeType.IRON_DEPOSIT -> "Nubian Iron Lv.${node.level}"
         }
-        val marchSec = 10 + node.level * 2
+        val targetAr = when (node.type) {
+            WorldNodeType.POLAR_BEAR -> "تمساح النيل (م.${node.level})"
+            WorldNodeType.FROST_BEAST -> "وحش أنوبيس (م.${node.level})"
+            WorldNodeType.YETI_BOSS -> "الزعيم العملاق أبو الهول (م.${node.level})"
+            WorldNodeType.COAL_VEIN -> "منجم فحم (م.${node.level})"
+            WorldNodeType.ANCIENT_TIMBER -> "غابة أخشاب (م.${node.level})"
+            WorldNodeType.IRON_DEPOSIT -> "منجم حديد (م.${node.level})"
+        }
+        val lootEn = when {
+            isMine -> "+${GameCatalog.worldNodeResourceYield(node.type, node.level)} Res"
+            isVictory && node.type == WorldNodeType.YETI_BOSS -> "+${420 * node.level} Meat • +${260 * node.level} Iron • 🔑"
+            isVictory -> "+${160 * node.level} Loot • +${100 * node.level} XP • 🔑"
+            else -> "Enemy Too Strong (${node.powerReq})"
+        }
+        val lootAr = when {
+            isMine -> "+${GameCatalog.worldNodeResourceYield(node.type, node.level)} مورد"
+            isVictory && node.type == WorldNodeType.YETI_BOSS -> "+${420 * node.level} لحم • +${260 * node.level} حديد • 🔑"
+            isVictory -> "+${160 * node.level} غنائم • +${100 * node.level} خبرة • 🔑"
+            else -> "العدو أقوى (${node.powerReq})"
+        }
+
         SoundEffects.play(SfxType.UPGRADE)
         _gameState.update { s ->
             s.copy(
                 marches = s.marches + MarchTask(
-                    id = "m_${System.currentTimeMillis()}",
+                    id = marchId,
                     nodeId = node.id,
                     nodeType = node.type,
                     nodeLevel = node.level,
                     heroIds = s.formationHeroIds.take(3),
-                    infantrySent = (s.troops.infantry / 2).coerceAtLeast(10),
-                    lancersSent = (s.troops.lancers / 2).coerceAtLeast(5),
-                    marksmenSent = (s.troops.marksmen / 2).coerceAtLeast(5),
+                    infantrySent = infSent,
+                    lancersSent = lanSent,
+                    marksmenSent = mrkSent,
                     remainingSec = marchSec,
                     totalSec = marchSec,
                     returning = false
                 )
             )
         }
-        _uiState.update { it.copy(selectedWorldNodeId = null) }
+        _uiState.update {
+            it.copy(
+                selectedWorldNodeId = null,
+                activeMiniBattle = MiniMarchBattle(
+                    id = "mb_$marchId",
+                    marchId = marchId,
+                    targetNameEn = targetEn,
+                    targetNameAr = targetAr,
+                    nodeType = node.type,
+                    level = node.level,
+                    heroIds = state.formationHeroIds.take(3),
+                    allyPower = totalPower,
+                    enemyPower = node.powerReq,
+                    troopCount = infSent + lanSent + mrkSent,
+                    phaseSec = 6,
+                    maxPhaseSec = 6,
+                    isVictory = isVictory,
+                    isGathering = isMine,
+                    lootSummaryEn = lootEn,
+                    lootSummaryAr = lootAr
+                )
+            )
+        }
+    }
+
+    fun scanWorldTarget(type: WorldNodeType, level: Int): WorldNode {
+        val state = _gameState.value
+        val existing = state.worldNodes.firstOrNull { it.type == type && it.level == level }
+        if (existing != null) {
+            SoundEffects.play(SfxType.TAP)
+            return existing
+        }
+        val scanned = GameCatalog.createScannedWorldNode(type, level)
+        val activeMarchIds = state.marches.map { it.nodeId }.toSet()
+        _gameState.update { s ->
+            val current = s.worldNodes.toMutableList()
+            if (current.size >= 28) {
+                val replaceIdx = current.indexOfFirst { it.type == type && it.id !in activeMarchIds }
+                    .let { if (it >= 0) it else current.indexOfFirst { n -> n.id !in activeMarchIds } }
+                if (replaceIdx >= 0) {
+                    current[replaceIdx] = scanned
+                }
+            } else {
+                current += scanned
+            }
+            s.copy(worldNodes = current.take(28))
+        }
+        SoundEffects.play(SfxType.TAP)
+        return scanned
+    }
+
+    fun dismissMiniBattle() {
+        _uiState.update { it.copy(activeMiniBattle = null) }
+    }
+
+    fun setMailModal(show: Boolean) {
+        SoundEffects.play(SfxType.TAP)
+        _uiState.update { it.copy(showMailModal = show) }
+    }
+
+    fun markMailRead(mailId: String) {
+        _gameState.update { s ->
+            s.copy(mailInbox = s.mailInbox.map { if (it.id == mailId) it.copy(read = true) else it })
+        }
+    }
+
+    fun claimMailReward(mailId: String) {
+        val mail = _gameState.value.mailInbox.firstOrNull { it.id == mailId } ?: return
+        if (mail.claimed) return
+        val hasRewards = (mail.rewardGems + mail.rewardCoal + mail.rewardWood + mail.rewardMeat + mail.rewardIron + mail.rewardXp + mail.rewardSilverKeys) > 0
+        if (!hasRewards) {
+            markMailRead(mailId)
+            return
+        }
+        SoundEffects.play(SfxType.REWARD)
+        emitFlyEvents(
+            buildList {
+                if (mail.rewardGems > 0) add(ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.GEMS, 0.45f, 0.35f, mail.rewardGems))
+                if (mail.rewardCoal > 0) add(ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.COAL, 0.55f, 0.35f, mail.rewardCoal))
+            }
+        )
+        _gameState.update { s ->
+            s.copy(
+                resources = s.resources.copy(
+                    gems = s.resources.gems + mail.rewardGems,
+                    coal = s.resources.coal + mail.rewardCoal,
+                    wood = s.resources.wood + mail.rewardWood,
+                    meat = s.resources.meat + mail.rewardMeat,
+                    iron = s.resources.iron + mail.rewardIron,
+                    heroXp = s.resources.heroXp + mail.rewardXp,
+                    silverKeys = s.resources.silverKeys + mail.rewardSilverKeys
+                ),
+                mailInbox = s.mailInbox.map {
+                    if (it.id == mailId) it.copy(claimed = true, read = true) else it
+                }
+            )
+        }
+        showBanner("Mail rewards claimed!", "تم استلام مكافآت البريد!")
+    }
+
+    fun claimAllMailRewards() {
+        val claimable = _gameState.value.mailInbox.filter {
+            !it.claimed && (it.rewardGems + it.rewardCoal + it.rewardWood + it.rewardMeat + it.rewardIron + it.rewardXp + it.rewardSilverKeys) > 0
+        }
+        if (claimable.isEmpty()) {
+            _gameState.update { s ->
+                s.copy(mailInbox = s.mailInbox.map { it.copy(read = true) })
+            }
+            return
+        }
+        SoundEffects.play(SfxType.REWARD)
+        _gameState.update { s ->
+            var gems = 0; var coal = 0.0; var wood = 0.0; var meat = 0.0; var iron = 0.0; var xp = 0; var keys = 0
+            claimable.forEach { m ->
+                gems += m.rewardGems; coal += m.rewardCoal; wood += m.rewardWood
+                meat += m.rewardMeat; iron += m.rewardIron; xp += m.rewardXp; keys += m.rewardSilverKeys
+            }
+            s.copy(
+                resources = s.resources.copy(
+                    gems = s.resources.gems + gems,
+                    coal = s.resources.coal + coal,
+                    wood = s.resources.wood + wood,
+                    meat = s.resources.meat + meat,
+                    iron = s.resources.iron + iron,
+                    heroXp = s.resources.heroXp + xp,
+                    silverKeys = s.resources.silverKeys + keys
+                ),
+                mailInbox = s.mailInbox.map { it.copy(claimed = true, read = true) }
+            )
+        }
+        showBanner("All mail claimed & read!", "تم استلام وقراءة كل البريد!")
+    }
+
+    fun clearReadMail() {
+        SoundEffects.play(SfxType.TAP)
+        _gameState.update { s ->
+            s.copy(mailInbox = s.mailInbox.filter { !it.read || (!it.claimed && (it.rewardGems + it.rewardCoal + it.rewardWood + it.rewardMeat + it.rewardIron + it.rewardXp + it.rewardSilverKeys) > 0) })
+        }
+    }
+
+    fun claimWorldEventReward(
+        claimKey: String,
+        rewardGems: Int,
+        rewardCoal: Int,
+        rewardGoldKeys: Int,
+        rewardSpeedupMin: Int
+    ) {
+        val state = _gameState.value
+        if (state.quests.claimedChapterMissions.contains(claimKey)) return
+        SoundEffects.play(SfxType.REWARD)
+        emitFlyEvents(
+            buildList {
+                if (rewardGems > 0) add(ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.GEMS, 0.45f, 0.35f, rewardGems))
+                if (rewardCoal > 0) add(ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.COAL, 0.55f, 0.35f, rewardCoal))
+            }
+        )
+        _gameState.update { s ->
+            s.copy(
+                resources = s.resources.copy(
+                    gems = s.resources.gems + rewardGems,
+                    coal = s.resources.coal + rewardCoal,
+                    goldKeys = s.resources.goldKeys + rewardGoldKeys,
+                    speedupsMin = s.resources.speedupsMin + rewardSpeedupMin
+                ),
+                quests = s.quests.copy(
+                    claimedChapterMissions = s.quests.claimedChapterMissions + claimKey
+                )
+            )
+        }
+        showBanner("Bi-weekly world event reward claimed!", "تم استلام مكافأة الحدث العالمي!")
     }
 
     // --- Quests ---

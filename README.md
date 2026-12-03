@@ -1,4 +1,4 @@
-# Pharaoh Frosthold — أرض الصقيع الفرعونية
+# النجاة في أرض كيميت — Survival in the Land of Kemet
 
 An Android survival-strategy and city-builder game built with **Kotlin**, **Jetpack Compose (Material 3)**, and **Firebase (Firestore + Google Sign-In)**, blending ancient Egyptian Pharaonic civilization with industrial survival along a frozen Nile tundra.
 

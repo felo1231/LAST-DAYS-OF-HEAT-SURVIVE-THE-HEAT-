@@ -1,6 +1,6 @@
 {
-  "name": "Pharaoh Frosthold",
-  "description": "Neo-Pharaonic industrial frost survival strategy game featuring a Solar Obelisk Furnace, frozen Nile world map, Pharaonic heroes, Firebase Cloud Save, and global Chief Leaderboard.",
+  "name": "النجاة في أرض كيميت",
+  "description": "النجاة في أرض كيميت (Survival in Kemet): Neo-Pharaonic industrial frost survival strategy game featuring a Solar Obelisk Furnace, living Nile world map, Pharaonic Kings & Queens, Firebase Cloud Save, alliances, and global leaderboards.",
   "requestFramePermissions": [],
   "majorCapabilities": [
     "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"

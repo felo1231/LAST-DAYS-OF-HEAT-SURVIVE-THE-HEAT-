@@ -35,6 +35,7 @@ import com.example.ui.art.FramedHeroAvatar
 import com.example.ui.art.HeroPortraitArt
 import com.example.ui.art.ResIconType
 import com.example.ui.art.ResourceVectorIcon
+import com.example.ui.screens.InlineSignInRewardPrompt
 import com.example.ui.theme.*
 
 @Composable
@@ -42,16 +43,19 @@ fun LiveChatTickerBar(
     worldMessages: List<ChatMessage>,
     allianceMessages: List<ChatMessage>,
     allianceTag: String,
+    isSignedIn: Boolean,
     onOpenChat: (Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
     val latest = worldMessages.lastOrNull() ?: allianceMessages.lastOrNull()
-    val preview = if (latest != null) {
-        val tagPrefix = if (latest.allianceTag.isNotBlank()) "[${latest.allianceTag}] " else ""
-        "$tagPrefix${latest.senderName}: ${latest.text}"
-    } else {
-        str.chatEmpty
+    val preview = when {
+        !isSignedIn -> "${str.signInBonusTitle} (+500 💎) • ${str.signInWithGoogle}"
+        latest != null -> {
+            val tagPrefix = if (latest.allianceTag.isNotBlank()) "[${latest.allianceTag}] " else ""
+            "$tagPrefix${latest.senderName}: ${latest.text}"
+        }
+        else -> str.chatEmpty
     }
 
     Row(
@@ -123,11 +127,13 @@ fun LiveChatTickerBar(
 fun WorldAndAllianceChatModal(
     state: GameState,
     initialTab: Int,
+    isSignedIn: Boolean,
     worldMessages: List<ChatMessage>,
     allianceMessages: List<ChatMessage>,
     onSendWorld: (String) -> Unit,
     onSendAlliance: (String) -> Unit,
     onOpenAllianceHub: () -> Unit,
+    onOpenSignIn: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val str = LocalAppStrings.current
@@ -188,7 +194,22 @@ fun WorldAndAllianceChatModal(
                     )
                 }
 
-                if (activeTab == 1 && state.allianceId.isBlank()) {
+                if (!isSignedIn) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .weight(1f)
+                            .padding(16.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        InlineSignInRewardPrompt(
+                            onOpenSignIn = {
+                                onDismiss()
+                                onOpenSignIn()
+                            }
+                        )
+                    }
+                } else if (activeTab == 1 && state.allianceId.isBlank()) {
                     Box(
                         modifier = Modifier
                             .fillMaxWidth()
@@ -338,8 +359,11 @@ fun WorldAndAllianceChatModal(
 fun CommanderProfileModal(
     state: GameState,
     chiefName: String,
+    isSignedIn: Boolean,
+    userEmail: String?,
     onSaveProfile: (String, String, String) -> Unit,
     onOpenAllianceModal: () -> Unit,
+    onOpenSignIn: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val str = LocalAppStrings.current
@@ -450,6 +474,36 @@ fun CommanderProfileModal(
                                         text = if (state.allianceTag.isNotBlank()) "${str.allianceTitle} [${state.allianceTag}]" else str.allianceTitle,
                                         fontSize = 11.sp
                                     )
+                                }
+                            }
+                        }
+                    }
+
+                    // Account Link Status & Sign-In Rewards Card
+                    if (!isSignedIn) {
+                        InlineSignInRewardPrompt(
+                            onOpenSignIn = {
+                                onDismiss()
+                                onOpenSignIn()
+                            },
+                            titleOverride = str.guestCommanderLabel
+                        )
+                    } else {
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = EmeraldSafe.copy(alpha = 0.12f)),
+                            border = androidx.compose.foundation.BorderStroke(1.dp, EmeraldSafe.copy(alpha = 0.55f))
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth().padding(horizontal = 12.dp, vertical = 9.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                            ) {
+                                Icon(Icons.Default.CloudDone, contentDescription = null, tint = EmeraldSafe, modifier = Modifier.size(18.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(str.linkedAccountLabel, style = MaterialTheme.typography.labelMedium, color = EmeraldSafe, fontWeight = FontWeight.Bold)
+                                    if (!userEmail.isNullOrBlank()) {
+                                        Text(userEmail, style = MaterialTheme.typography.labelSmall, color = MistText)
+                                    }
                                 }
                             }
                         }
@@ -749,11 +803,13 @@ fun RoyalShopModal(
 @Composable
 fun AllianceHubModal(
     state: GameState,
+    isSignedIn: Boolean,
     alliances: List<AllianceInfo>,
     onCreateAlliance: (String, String, String, Long) -> Unit,
     onJoinAlliance: (AllianceInfo) -> Unit,
     onLeaveAlliance: () -> Unit,
     onOpenAllianceChat: () -> Unit,
+    onOpenSignIn: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val str = LocalAppStrings.current
@@ -795,6 +851,16 @@ fun AllianceHubModal(
                     }
                 }
 
+                if (!isSignedIn) {
+                    Box(modifier = Modifier.fillMaxWidth().padding(16.dp)) {
+                        InlineSignInRewardPrompt(
+                            onOpenSignIn = {
+                                onDismiss()
+                                onOpenSignIn()
+                            }
+                        )
+                    }
+                } else {
                 LazyColumn(
                     modifier = Modifier.fillMaxWidth().weight(1f, fill = false),
                     contentPadding = PaddingValues(12.dp),
@@ -961,6 +1027,7 @@ fun AllianceHubModal(
                             }
                         }
                     }
+                }
                 }
             }
         }

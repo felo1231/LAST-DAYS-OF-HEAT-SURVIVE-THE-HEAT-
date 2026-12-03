@@ -9,7 +9,9 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.*
 import androidx.compose.material3.*
@@ -33,7 +35,7 @@ import com.example.localization.LocalAppStrings
 import com.example.model.*
 import com.example.ui.art.AsyncDrawableImage
 import com.example.ui.art.CityBuildingVectorIllustration
-import com.example.ui.art.FurnaceVectorIllustration
+import com.example.ui.screens.InlineSignInRewardPrompt
 import com.example.ui.theme.*
 import kotlin.math.roundToInt
 
@@ -49,7 +51,9 @@ fun FurnaceModal(
     val cost = GameCatalog.furnaceUpgradeCost(state.furnace.level)
     val campTemp = GameCatalog.computeCampTempC(state)
     val ambientTemp = GameCatalog.computeAmbientTempC(state)
-    val coalBurn = GameCatalog.computeCoalBurnPerMinute(state).roundToInt()
+    val rates = GameCatalog.computeRatesPerMinute(state)
+    val coalBurnDouble = GameCatalog.computeCoalBurnPerMinute(state)
+    val coalProdPerMin = (rates.coal + coalBurnDouble).coerceAtLeast(0.0)
 
     Dialog(onDismissRequest = onDismiss) {
         Surface(
@@ -57,7 +61,12 @@ fun FurnaceModal(
             color = SlateCard,
             border = androidx.compose.foundation.BorderStroke(1.5.dp, FurnaceOrange.copy(alpha = 0.7f))
         ) {
-            Column(modifier = Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(12.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(18.dp),
+                verticalArrangement = Arrangement.spacedBy(12.dp)
+            ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -72,54 +81,17 @@ fun FurnaceModal(
                     }
                 }
 
-                // 3D Solar Obelisk Visual Showcase
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(106.dp)
-                        .clip(RoundedCornerShape(16.dp))
-                        .background(SlateAbyss)
-                        .border(1.2.dp, WarmGold.copy(alpha = 0.65f), RoundedCornerShape(16.dp)),
-                    contentAlignment = Alignment.Center
-                ) {
-                    AsyncDrawableImage(
-                        resId = R.drawable.img_3d_pharaoh_citadel,
-                        contentDescription = null,
-                        contentScale = ContentScale.Crop,
-                        maxDimPx = 512,
-                        placeholderColor = SlateAbyss,
-                        modifier = Modifier.fillMaxSize().alpha(0.32f)
-                    )
-                    FurnaceVectorIllustration(
-                        level = state.furnace.level,
-                        overdrive = state.furnace.overdrive,
-                        modifier = Modifier.size(90.dp)
-                    )
-                }
-
-                // Telemetry grid
-                Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
-                    StatBadge(str.campTemp, "${campTemp}°C", if (campTemp < 0) IceCyan else FurnaceAmber)
-                    StatBadge(str.ambientTemp, "${ambientTemp}°C", MistText)
-                    StatBadge(str.coalBurn, "-$coalBurn/m", CrimsonAlert)
-                }
-
-                // Overdrive toggle button
-                Button(
-                    onClick = onToggleOverdrive,
-                    modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("modal_overdrive_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (state.furnace.overdrive) FurnaceOrange else SlateElevated,
-                        contentColor = if (state.furnace.overdrive) SlateAbyss else FrostWhite
-                    )
-                ) {
-                    Icon(Icons.Default.LocalFireDepartment, contentDescription = null)
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (state.furnace.overdrive) "${str.overdrive}: ON (2.25x 🔥)" else "${str.normalPower} → ${str.overdrive}",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                SolarObeliskFurnace(
+                    level = state.furnace.level,
+                    overdrive = state.furnace.overdrive,
+                    campTempC = campTemp,
+                    ambientTempC = ambientTemp,
+                    coalStock = state.resources.coal,
+                    coalBurnPerMin = coalBurnDouble,
+                    coalProdPerMin = coalProdPerMin,
+                    isBlizzardActive = state.blizzard.isActive,
+                    onToggleOverdrive = onToggleOverdrive
+                )
 
                 HorizontalDivider(color = SlateBorder)
 
@@ -532,7 +504,9 @@ fun SettingsBackupModal(
     state: GameState,
     chiefName: String,
     syncStatus: CloudSyncStatus,
+    isSignedIn: Boolean,
     onDismiss: () -> Unit,
+    onOpenSignIn: () -> Unit,
     onSyncCloudNow: () -> Unit,
     onSignOut: () -> Unit,
     onExportJson: () -> String,
@@ -550,60 +524,75 @@ fun SettingsBackupModal(
             color = SlateCard,
             border = androidx.compose.foundation.BorderStroke(1.5.dp, IceCyan.copy(alpha = 0.6f))
         ) {
-            Column(modifier = Modifier.padding(16.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(
+                modifier = Modifier
+                    .verticalScroll(rememberScrollState())
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
                 Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween, verticalAlignment = Alignment.CenterVertically) {
                     Text(str.settingsBackup, style = MaterialTheme.typography.titleMedium, color = FrostWhite)
                     IconButton(onClick = onDismiss) { Icon(Icons.Default.Close, contentDescription = str.close, tint = MistText) }
                 }
 
-                // Cloud Sync Profile Strip
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = SlateSurface),
-                    border = androidx.compose.foundation.BorderStroke(1.dp, WarmGold.copy(alpha = 0.45f))
-                ) {
-                    Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(chiefName, style = MaterialTheme.typography.titleSmall, color = WarmGold)
-                            Text(
-                                text = when (syncStatus) {
-                                    CloudSyncStatus.SYNCED -> str.cloudSynced
-                                    CloudSyncStatus.SYNCING -> str.cloudSyncing
-                                    CloudSyncStatus.ERROR -> str.cloudSyncError
-                                    CloudSyncStatus.IDLE -> "Firebase"
-                                },
-                                style = MaterialTheme.typography.labelSmall,
-                                color = when (syncStatus) {
-                                    CloudSyncStatus.SYNCED -> EmeraldSafe
-                                    CloudSyncStatus.SYNCING -> WarmGold
-                                    CloudSyncStatus.ERROR -> CrimsonAlert
-                                    CloudSyncStatus.IDLE -> MistText
-                                }
-                            )
-                        }
-                        Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                            Button(
-                                onClick = onSyncCloudNow,
-                                enabled = syncStatus != CloudSyncStatus.SYNCING,
-                                modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("sync_cloud_now_button"),
-                                colors = ButtonDefaults.buttonColors(containerColor = EmeraldSafe, contentColor = SlateAbyss)
+                if (!isSignedIn) {
+                    InlineSignInRewardPrompt(
+                        onOpenSignIn = {
+                            onDismiss()
+                            onOpenSignIn()
+                        },
+                        titleOverride = str.guestCommanderLabel
+                    )
+                } else {
+                    // Cloud Sync Profile Strip
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = SlateSurface),
+                        border = androidx.compose.foundation.BorderStroke(1.dp, WarmGold.copy(alpha = 0.45f))
+                    ) {
+                        Column(modifier = Modifier.fillMaxWidth().padding(12.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
-                                Spacer(Modifier.width(5.dp))
-                                Text(str.syncCloudNow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                Text(chiefName, style = MaterialTheme.typography.titleSmall, color = WarmGold)
+                                Text(
+                                    text = when (syncStatus) {
+                                        CloudSyncStatus.SYNCED -> str.cloudSynced
+                                        CloudSyncStatus.SYNCING -> str.cloudSyncing
+                                        CloudSyncStatus.ERROR -> str.cloudSyncError
+                                        CloudSyncStatus.IDLE -> "Firebase"
+                                    },
+                                    style = MaterialTheme.typography.labelSmall,
+                                    color = when (syncStatus) {
+                                        CloudSyncStatus.SYNCED -> EmeraldSafe
+                                        CloudSyncStatus.SYNCING -> WarmGold
+                                        CloudSyncStatus.ERROR -> CrimsonAlert
+                                        CloudSyncStatus.IDLE -> MistText
+                                    }
+                                )
                             }
-                            OutlinedButton(
-                                onClick = {
-                                    onDismiss()
-                                    onSignOut()
-                                },
-                                modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("sign_out_button"),
-                                colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonAlert)
-                            ) {
-                                Text(str.signOutLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Button(
+                                    onClick = onSyncCloudNow,
+                                    enabled = syncStatus != CloudSyncStatus.SYNCING,
+                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 44.dp).testTag("sync_cloud_now_button"),
+                                    colors = ButtonDefaults.buttonColors(containerColor = EmeraldSafe, contentColor = SlateAbyss)
+                                ) {
+                                    Icon(Icons.Default.CloudUpload, contentDescription = null, modifier = Modifier.size(16.dp))
+                                    Spacer(Modifier.width(5.dp))
+                                    Text(str.syncCloudNow, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
+                                OutlinedButton(
+                                    onClick = {
+                                        onDismiss()
+                                        onSignOut()
+                                    },
+                                    modifier = Modifier.defaultMinSize(minHeight = 44.dp).testTag("sign_out_button"),
+                                    colors = ButtonDefaults.outlinedButtonColors(contentColor = CrimsonAlert)
+                                ) {
+                                    Text(str.signOutLabel, fontSize = 11.sp, fontWeight = FontWeight.Bold)
+                                }
                             }
                         }
                     }

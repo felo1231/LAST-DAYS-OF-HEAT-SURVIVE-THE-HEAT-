@@ -45,7 +45,6 @@ import com.example.localization.LocalAppStrings
 import com.example.model.*
 import com.example.ui.art.AsyncDrawableImage
 import com.example.ui.art.CityBuildingVectorIllustration
-import com.example.ui.art.FurnaceVectorIllustration
 import com.example.ui.theme.*
 import kotlin.math.roundToInt
 import kotlin.random.Random
@@ -366,80 +365,25 @@ fun CampMapScreen(
             }
         }
 
-        // DETAILED CENTRAL FURNACE HUB
-        val furnaceWidth = 112.dp
+        // DETAILED CENTRAL SOLAR OBELISK FURNACE HUB
+        val furnaceWidth = 118.dp
         val isFurnaceHighlighted = highlightedBuildingId == "furnace"
-        Column(
-            modifier = Modifier
-                .offset {
-                    IntOffset(
-                        x = (widthPx * 0.50f).roundToInt() - (furnaceWidth.toPx() / 2f).roundToInt(),
-                        y = (heightPx * 0.48f).roundToInt() - 56.dp.toPx().roundToInt()
-                    )
-                }
-                .width(furnaceWidth),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(3.dp)
-        ) {
-            Box(
-                modifier = Modifier
-                    .size(92.dp)
-                    .clip(CircleShape)
-                    .background(SlateSurface.copy(alpha = 0.72f))
-                    .border(
-                        width = if (isFurnaceHighlighted) 3.dp else 2.dp,
-                        color = if (isFurnaceHighlighted || state.furnace.overdrive) WarmGold else IceGlow.copy(alpha = 0.7f),
-                        shape = CircleShape
-                    )
-                    .clickable { onTapFurnace() }
-                    .testTag("central_furnace_button"),
-                contentAlignment = Alignment.Center
-            ) {
-                FurnaceVectorIllustration(
-                    level = state.furnace.level,
-                    overdrive = state.furnace.overdrive,
-                    modifier = Modifier.size(78.dp)
-                )
-                Box(
-                    modifier = Modifier
-                        .align(Alignment.BottomCenter)
-                        .padding(bottom = 3.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(SlateAbyss.copy(alpha = 0.88f))
-                        .border(1.dp, WarmGold, RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
-                ) {
-                    Text(
-                        text = "${str.levelShort}.${state.furnace.level}",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = WarmGold
-                    )
-                }
-            }
-
-            Box(
-                modifier = Modifier
-                    .clip(RoundedCornerShape(10.dp))
-                    .background(
-                        Brush.horizontalGradient(
-                            if (state.furnace.overdrive) listOf(FurnaceOrange, WarmGold)
-                            else listOf(Color(0xFF15253A), Color(0xFF0E1B2B))
-                        )
-                    )
-                    .border(1.dp, if (state.furnace.overdrive) WarmGold else IceCyan.copy(alpha = 0.5f), RoundedCornerShape(10.dp))
-                    .clickable { onToggleOverdrive() }
-                    .testTag("quick_overdrive_button")
-                    .padding(horizontal = 9.dp, vertical = 3.dp)
-            ) {
-                Text(
-                    text = if (state.furnace.overdrive) "🔥 ${str.overdrive}" else str.normalPower,
-                    fontSize = 10.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = if (state.furnace.overdrive) SlateAbyss else IceGlow,
-                    maxLines = 1
+        SolarObeliskFurnaceHub(
+            level = state.furnace.level,
+            overdrive = state.furnace.overdrive,
+            campTempC = campTemp,
+            coalBurnPerMin = GameCatalog.computeCoalBurnPerMinute(state),
+            coalStock = state.resources.coal,
+            highlighted = isFurnaceHighlighted,
+            onTapObelisk = onTapFurnace,
+            onToggleOverdrive = onToggleOverdrive,
+            modifier = Modifier.offset {
+                IntOffset(
+                    x = (widthPx * 0.50f).roundToInt() - (furnaceWidth.toPx() / 2f).roundToInt(),
+                    y = (heightPx * 0.48f).roundToInt() - 56.dp.toPx().roundToInt()
                 )
             }
-        }
+        )
 
         // Bottom-Start: Authentic Floating Chapter Mission Banner with "Go / اذهب" & "Claim / استلام"
         if (activeMission != null || allChapterDone) {

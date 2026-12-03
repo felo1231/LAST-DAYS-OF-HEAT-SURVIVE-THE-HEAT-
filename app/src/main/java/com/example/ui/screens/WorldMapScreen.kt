@@ -1,15 +1,25 @@
 package com.example.ui.screens
 
-import androidx.compose.animation.core.*
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
+import androidx.compose.animation.core.RepeatMode
+import androidx.compose.animation.core.animateFloat
+import androidx.compose.animation.core.infiniteRepeatable
+import androidx.compose.animation.core.rememberInfiniteTransition
+import androidx.compose.animation.core.tween
+import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.gestures.detectTransformGestures
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.DirectionsRun
 import androidx.compose.material.icons.automirrored.filled.KeyboardReturn
@@ -18,67 +28,130 @@ import androidx.compose.material3.*
 import androidx.compose.runtime.*
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.clipToBounds
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.PathEffect
-import androidx.compose.ui.graphics.StrokeCap
-import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
-import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import com.example.R
 import com.example.data.GameCatalog
 import com.example.localization.LocalAppStrings
 import com.example.model.*
-import com.example.ui.art.AsyncDrawableImage
+import com.example.ui.art.CivilizationCitadelWorldArt
+import com.example.ui.art.DefenseCannonWorldArt
+import com.example.ui.art.FortressWorldArt
 import com.example.ui.art.FramedHeroAvatar
-import com.example.ui.art.FurnaceVectorIllustration
-import com.example.ui.art.ResIconType
-import com.example.ui.art.ResourceVectorIcon
+import com.example.ui.art.IsometricCitadelWorldArt
+import com.example.ui.art.WorldLivingCreatureArt
+import com.example.ui.art.WorldResourceMineArt
+import com.example.ui.art.drawLivingNileTerrain
+import com.example.ui.components.MiniBattleOverlayCard
+import com.example.ui.components.WorldEventsModal
+import com.example.ui.components.WorldRadarSearchDialog
 import com.example.ui.components.formatCompact
+import com.example.ui.components.formatEventDuration
 import com.example.ui.theme.*
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import kotlin.math.PI
+import kotlin.math.hypot
 import kotlin.math.roundToInt
 import kotlin.math.sin
+
+private enum class WorldMapFilter { ALL, CASTLES, FORTRESSES, BEASTS, MINES }
+
+private const val CIV_CITADEL_X = 0.50f
+private const val CIV_CITADEL_Y = 0.50f
+private const val MIN_ZOOM = 0.40f
+private const val MAX_ZOOM = 1.45f
 
 @Composable
 fun WorldMapScreen(
     state: GameState,
-    currentUserId: String,
+    currentUserId: String?,
     worldCitadels: List<WorldCitadel>,
     alliances: List<AllianceInfo>,
     selectedNodeId: String?,
+    activeMiniBattle: MiniMarchBattle?,
     onSelectNode: (String?) -> Unit,
     onDispatchMarch: (String) -> Unit,
+    onScanTarget: (WorldNodeType, Int) -> WorldNode,
+    onDismissMiniBattle: () -> Unit,
+    onOpenMailbox: () -> Unit,
     onOpenAllianceModal: () -> Unit,
     onDispatchCitadelExpedition: (String, NpcCitadelInfo?, WorldCitadel?) -> Unit,
+    onOpenSignIn: () -> Unit,
+    onClaimWorldEventReward: (String, Int, Int, Int, Int) -> Unit,
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
+    val scope = rememberCoroutineScope()
+    val density = LocalDensity.current
     val maxMarches = GameCatalog.maxMarchSlots(state)
     val selectedNode = state.worldNodes.firstOrNull { it.id == selectedNodeId }
     var selectedNpcCitadel by remember { mutableStateOf<NpcCitadelInfo?>(null) }
     var selectedCloudCitadel by remember { mutableStateOf<WorldCitadel?>(null) }
     var scoutReportText by remember { mutableStateOf<String?>(null) }
+    var activeFilter by remember { mutableStateOf(WorldMapFilter.ALL) }
+    var showEventsModal by remember { mutableStateOf(false) }
+    var showJumpDialog by remember { mutableStateOf(false) }
+    var showRadarSearchDialog by remember { mutableStateOf(false) }
+    val unreadMailCount = remember(state.mailInbox) {
+        state.mailInbox.count { !it.read }
+    }
 
+    val (homeX, homeY) = remember(currentUserId) {
+        currentUserId?.let { GameCatalog.citadelCoordsFor(it) } ?: (0.29f to 0.72f)
+    }
+
+    // Real player citadels only (from Firestore world_citadels)
     val otherCitadels = remember(worldCitadels, currentUserId) {
-        worldCitadels.filter { it.userId != currentUserId }.take(12)
+        worldCitadels.filter { currentUserId == null || it.userId != currentUserId }.take(40)
+    }
+
+    // Live bi-weekly event timer
+    var nowMs by remember { mutableLongStateOf(System.currentTimeMillis()) }
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(1000L)
+            nowMs = System.currentTimeMillis()
+        }
+    }
+    val cycleIdx = GameCatalog.currentBiweeklyCycleIndex(nowMs)
+    val civPhase = GameCatalog.currentCivBattlePhase(nowMs)
+    val civRemSec = GameCatalog.biweeklyPhaseRemainingSec(nowMs)
+    val eventPoints = GameCatalog.computeWorldEventPoints(state)
+    val hasClaimableEventReward = remember(state.quests.claimedChapterMissions, eventPoints, cycleIdx) {
+        listOf(300 to "evt_${cycleIdx}_m1", 900 to "evt_${cycleIdx}_m2", 2000 to "evt_${cycleIdx}_m3")
+            .any { (req, key) -> eventPoints >= req && !state.quests.claimedChapterMissions.contains(key) }
+    }
+
+    val camX = remember { Animatable(homeX) }
+    val camY = remember { Animatable(homeY) }
+    val zoomAnim = remember { Animatable(0.78f) }
+
+    // Keep camera centered on player's cloud home coords when signing in
+    LaunchedEffect(homeX, homeY) {
+        camX.animateTo(homeX, tween(320))
+        camY.animateTo(homeY, tween(320))
     }
 
     val infinite = rememberInfiniteTransition(label = "worldAnim")
     val roamPhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = (2 * PI).toFloat(),
-        animationSpec = infiniteRepeatable(tween(4000, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(4200, easing = LinearEasing), RepeatMode.Restart),
         label = "roamPhase"
     )
     val dashOffset by infinite.animateFloat(
@@ -90,7 +163,7 @@ fun WorldMapScreen(
     val wavePhase by infinite.animateFloat(
         initialValue = 0f,
         targetValue = 1f,
-        animationSpec = infiniteRepeatable(tween(2800, easing = LinearEasing), RepeatMode.Restart),
+        animationSpec = infiniteRepeatable(tween(3400, easing = LinearEasing), RepeatMode.Restart),
         label = "wavePhase"
     )
 
@@ -104,7 +177,7 @@ fun WorldMapScreen(
             modifier = Modifier
                 .fillMaxWidth()
                 .background(SlateSurface)
-                .padding(horizontal = 12.dp, vertical = 9.dp),
+                .padding(horizontal = 12.dp, vertical = 8.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -126,6 +199,33 @@ fun WorldMapScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(6.dp)
             ) {
+                // Compact Mailbox Button with Unread Badge
+                Box(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SlateCard)
+                        .border(1.2.dp, if (unreadMailCount > 0) FurnaceOrange else NileTurquoise.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                        .clickable { onOpenMailbox() }
+                        .testTag("world_mailbox_button")
+                        .padding(horizontal = 8.dp, vertical = 5.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                        Icon(Icons.Default.Email, contentDescription = str.mailTitle, tint = WarmGold, modifier = Modifier.size(15.dp))
+                        if (unreadMailCount > 0) {
+                            Box(
+                                modifier = Modifier
+                                    .clip(CircleShape)
+                                    .background(CrimsonAlert)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
+                            ) {
+                                Text(unreadMailCount.toString(), fontSize = 9.sp, color = FrostWhite, fontWeight = FontWeight.Bold)
+                            }
+                        }
+                    }
+                }
+
                 Row(
                     modifier = Modifier
                         .defaultMinSize(minHeight = 36.dp)
@@ -152,10 +252,10 @@ fun WorldMapScreen(
                         .clip(RoundedCornerShape(10.dp))
                         .background(SlateCard)
                         .border(1.dp, IceCyan.copy(alpha = 0.55f), RoundedCornerShape(10.dp))
-                        .padding(horizontal = 9.dp, vertical = 5.dp)
+                        .padding(horizontal = 8.dp, vertical = 5.dp)
                 ) {
                     Text(
-                        text = "${str.activeMarches}: ${state.marches.size}/$maxMarches",
+                        text = "${state.marches.size}/$maxMarches",
                         style = MaterialTheme.typography.labelSmall,
                         color = IceGlow
                     )
@@ -163,332 +263,668 @@ fun WorldMapScreen(
             }
         }
 
-        // Authentic 3D Living Nile Tundra Strategy Map
+        // Rebuilt Expansive 2000x2000 Nile World Map Viewport (Pinch-to-Zoom + Pan + Radar + Coords Jumper)
         BoxWithConstraints(
             modifier = Modifier
                 .weight(1f)
                 .fillMaxWidth()
+                .clipToBounds()
         ) {
-            val w = constraints.maxWidth.toFloat()
-            val h = constraints.maxHeight.toFloat()
+            val viewportW = constraints.maxWidth.toFloat()
+            val viewportH = constraints.maxHeight.toFloat()
 
-            AsyncDrawableImage(
-                resId = R.drawable.img_3d_nile_tundra,
-                contentDescription = str.worldMapTitle,
-                contentScale = ContentScale.Crop,
-                maxDimPx = 720,
-                placeholderColor = SlateAbyss,
-                modifier = Modifier.fillMaxSize().alpha(0.68f)
-            )
+            // Expansive 3200dp x 3200dp world canvas mapped to X:0..2000, Y:0..2000
+            val worldBaseWDp = 3200.dp
+            val worldBaseHDp = 3200.dp
+            val baseWorldPx = with(density) { worldBaseWDp.toPx() }
+            val currentZoom = zoomAnim.value.coerceIn(MIN_ZOOM, MAX_ZOOM)
+            val scaledWDp = worldBaseWDp * currentZoom
+            val scaledHDp = worldBaseHDp * currentZoom
+            val worldW = (baseWorldPx * currentZoom).coerceAtLeast(viewportW)
+            val worldH = (baseWorldPx * currentZoom).coerceAtLeast(viewportH)
 
+            val minCamX = (viewportW * 0.5f / worldW).coerceAtMost(0.49f)
+            val maxCamX = (1f - viewportW * 0.5f / worldW).coerceAtLeast(0.51f)
+            val minCamY = (viewportH * 0.5f / worldH).coerceAtMost(0.49f)
+            val maxCamY = (1f - viewportH * 0.5f / worldH).coerceAtLeast(0.51f)
+
+            val translateX = (viewportW * 0.5f - worldW * camX.value)
+                .coerceIn(viewportW - worldW, 0f)
+            val translateY = (viewportH * 0.5f - worldH * camY.value)
+                .coerceIn(viewportH - worldH, 0f)
+
+            val gpsX = (camX.value * 2000f).roundToInt().coerceIn(1, 2000)
+            val gpsY = ((1f - camY.value) * 2000f).roundToInt().coerceIn(1, 2000)
+            val distFromCore = hypot(camX.value - CIV_CITADEL_X, camY.value - CIV_CITADEL_Y)
+            val zoneLabel = when {
+                distFromCore <= 0.17f -> str.worldZoneCore
+                distFromCore <= 0.37f -> str.worldZoneMid
+                else -> str.worldZoneOuter
+            }
+            val zoneColor = when {
+                distFromCore <= 0.17f -> WarmGold
+                distFromCore <= 0.37f -> NileTurquoise
+                else -> IceGlow
+            }
+            val distFromHome = hypot(camX.value - homeX, camY.value - homeY)
+            val homeDistanceMeters = (distFromHome * 2000f).roundToInt()
+
+            // Smooth Pinch-to-Zoom + Drag-to-Pan surface
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(
-                        Brush.verticalGradient(
-                            listOf(
-                                SlateAbyss.copy(alpha = 0.25f),
-                                Color.Transparent,
-                                SlateAbyss.copy(alpha = 0.44f)
-                            )
-                        )
-                    )
-            )
-
-            // Floating Living Nile & Alliance Realm Showcase Pill
-            Box(
-                modifier = Modifier
-                    .align(Alignment.TopStart)
-                    .padding(10.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(SlateAbyss.copy(alpha = 0.80f))
-                    .border(1.dp, NileTurquoise.copy(alpha = 0.65f), RoundedCornerShape(12.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                    .pointerInput(viewportW, viewportH, baseWorldPx) {
+                        detectTransformGestures { _, pan, zoom, _ ->
+                            scope.launch {
+                                val nextZoom = (zoomAnim.value * zoom).coerceIn(MIN_ZOOM, MAX_ZOOM)
+                                zoomAnim.snapTo(nextZoom)
+                                val dynWorldW = (baseWorldPx * nextZoom).coerceAtLeast(viewportW)
+                                val dynWorldH = (baseWorldPx * nextZoom).coerceAtLeast(viewportH)
+                                val dMinX = (viewportW * 0.5f / dynWorldW).coerceAtMost(0.49f)
+                                val dMaxX = (1f - viewportW * 0.5f / dynWorldW).coerceAtLeast(0.51f)
+                                val dMinY = (viewportH * 0.5f / dynWorldH).coerceAtMost(0.49f)
+                                val dMaxY = (1f - viewportH * 0.5f / dynWorldH).coerceAtLeast(0.51f)
+                                camX.snapTo((camX.value - pan.x / dynWorldW).coerceIn(dMinX, dMaxX))
+                                camY.snapTo((camY.value - pan.y / dynWorldH).coerceIn(dMinY, dMaxY))
+                            }
+                        }
+                    }
             ) {
-                Text(
-                    text = "${str.nileShowcaseBadge} • ${otherCitadels.size + GameCatalog.npcCitadels.size} 🏰 • ${alliances.size} 🛡",
-                    style = MaterialTheme.typography.labelSmall,
-                    color = IceGlow
-                )
-            }
+                // Full Interactive World Layer — Crisp Multi-Biome 3-Zone Procedural Canvas
+                Box(
+                    modifier = Modifier
+                        .requiredSize(scaledWDp, scaledHDp)
+                        .offset { IntOffset(translateX.roundToInt(), translateY.roundToInt()) }
+                ) {
+                    Canvas(modifier = Modifier.fillMaxSize()) {
+                        drawLivingNileTerrain(roamPhase = roamPhase, wavePhase = wavePhase)
 
-            // Living Nile River, Animated Ice Floes, Swaying Palms, Giza Pyramids & Dotted March Trails
-            Canvas(modifier = Modifier.fillMaxSize()) {
-                val cw = size.width
-                val ch = size.height
-                val cityCenter = Offset(cw * 0.50f, ch * 0.52f)
+                        val cw = size.width
+                        val ch = size.height
+                        val cityCenter = Offset(cw * homeX, ch * homeY)
 
-                // Subtle Snowy Isometric Diamond Grid
-                val step = cw / 7f
-                for (i in -6..12) {
-                    drawLine(
-                        color = WarmGold.copy(alpha = 0.10f),
-                        start = Offset(i * step, 0f),
-                        end = Offset(i * step + ch * 0.55f, ch),
-                        strokeWidth = 1.2f
-                    )
-                    drawLine(
-                        color = IceGlow.copy(alpha = 0.10f),
-                        start = Offset(i * step, 0f),
-                        end = Offset(i * step - ch * 0.55f, ch),
-                        strokeWidth = 1.2f
-                    )
-                }
-
-                // Living Winding Frozen Nile River with Animated Flowing Waves & Drifting Ice Floes
-                val nilePath = Path().apply {
-                    moveTo(cw * 0.14f, 0f)
-                    cubicTo(cw * 0.08f, ch * 0.30f, cw * 0.34f, ch * 0.44f, cw * 0.25f, ch * 0.65f)
-                    cubicTo(cw * 0.18f, ch * 0.82f, cw * 0.42f, ch * 0.90f, cw * 0.38f, ch)
-                }
-                drawPath(
-                    path = nilePath,
-                    color = NileTurquoise.copy(alpha = 0.28f),
-                    style = Stroke(width = cw * 0.090f, cap = StrokeCap.Round)
-                )
-                drawPath(
-                    path = nilePath,
-                    color = IceGlow.copy(alpha = 0.42f),
-                    style = Stroke(
-                        width = cw * 0.028f,
-                        cap = StrokeCap.Round,
-                        pathEffect = PathEffect.dashPathEffect(floatArrayOf(22f, 26f), -wavePhase * 120f)
-                    )
-                )
-
-                // Drifting Ice Floes floating southward along the Nile
-                for (i in 0..3) {
-                    val t = (wavePhase + i * 0.25f) % 1f
-                    val fy = t * ch
-                    val fx = cw * (0.14f + sin(t * PI * 2.1).toFloat() * 0.11f + t * 0.22f)
-                    val floe = Path().apply {
-                        moveTo(fx, fy - 7f)
-                        lineTo(fx + 9f, fy + 4f)
-                        lineTo(fx - 8f, fy + 5f)
-                        close()
+                        state.marches.forEach { march ->
+                            val targetNode = state.worldNodes.firstOrNull { it.id == march.nodeId }
+                            val targetNpc = GameCatalog.npcCitadels.firstOrNull { it.id == march.nodeId }
+                            val targetCloud = otherCitadels.firstOrNull { it.userId == march.nodeId }
+                            val targetPt = when {
+                                targetNode != null -> Offset(cw * targetNode.posX, ch * targetNode.posY)
+                                targetNpc != null -> Offset(cw * targetNpc.posX, ch * targetNpc.posY)
+                                targetCloud != null -> Offset(cw * targetCloud.mapX.toFloat(), ch * targetCloud.mapY.toFloat())
+                                else -> null
+                            }
+                            if (targetPt != null) {
+                                val lineColor = if (march.returning) EmeraldSafe else WarmGold
+                                drawLine(
+                                    color = lineColor.copy(alpha = 0.92f),
+                                    start = cityCenter,
+                                    end = targetPt,
+                                    strokeWidth = 5f,
+                                    pathEffect = PathEffect.dashPathEffect(floatArrayOf(16f, 10f), -dashOffset)
+                                )
+                                val progress = if (march.totalSec > 0) 1f - (march.remainingSec.toFloat() / march.totalSec) else 0.5f
+                                val squadPos = if (march.returning) {
+                                    Offset(
+                                        targetPt.x + (cityCenter.x - targetPt.x) * progress,
+                                        targetPt.y + (cityCenter.y - targetPt.y) * progress
+                                    )
+                                } else {
+                                    Offset(
+                                        cityCenter.x + (targetPt.x - cityCenter.x) * progress,
+                                        cityCenter.y + (targetPt.y - cityCenter.y) * progress
+                                    )
+                                }
+                                drawCircle(color = lineColor.copy(alpha = 0.30f), radius = 22f, center = squadPos)
+                                drawCircle(color = SlateAbyss, radius = 14f, center = squadPos)
+                                drawCircle(color = lineColor, radius = 9f, center = squadPos)
+                            }
+                        }
                     }
-                    drawPath(floe, color = FrostWhite.copy(alpha = 0.65f))
-                }
 
-                // Snow-Dusted Giza Pyramids on the Horizon
-                drawFrozenPyramid(Offset(cw * 0.80f, ch * 0.46f), cw * 0.10f)
-                drawFrozenPyramid(Offset(cw * 0.90f, ch * 0.52f), cw * 0.075f)
-                drawFrozenPyramid(Offset(cw * 0.12f, ch * 0.46f), cw * 0.08f)
+                    // Player's Home Citadel
+                    val playerPower = GameCatalog.computeTotalPower(state)
+                    WorldCitadelLandmark(
+                        tag = state.allianceTag.ifBlank { "KMT" },
+                        title = if (str.isRtl) "قلعتك الملكية" else "Your Citadel",
+                        furnaceLevel = state.furnace.level,
+                        power = playerPower,
+                        accent = WarmGold,
+                        avatarHeroId = state.avatarHeroId,
+                        frameStyle = state.frameStyle,
+                        archetype = CitadelArchetype.CASTLE,
+                        cannonAimDeg = 0f,
+                        isHomeCitadel = true,
+                        shieldActive = false,
+                        animPhase = roamPhase,
+                        normX = homeX,
+                        normY = homeY,
+                        mapWidthPx = worldW,
+                        mapHeightPx = worldH,
+                        testTag = "world_home_citadel",
+                        onClick = {
+                            scope.launch { camX.animateTo(homeX.coerceIn(minCamX, maxCamX), tween(350)) }
+                            scope.launch { camY.animateTo(homeY.coerceIn(minCamY, maxCamY), tween(350)) }
+                        }
+                    )
 
-                // Swaying Frozen Oasis Palms across the Nile banks
-                val palmSpots = listOf(
-                    0.09f to 0.14f, 0.15f to 0.34f, 0.36f to 0.14f, 0.64f to 0.15f,
-                    0.88f to 0.16f, 0.90f to 0.36f, 0.10f to 0.85f, 0.33f to 0.88f,
-                    0.67f to 0.88f, 0.89f to 0.84f
-                )
-                palmSpots.forEachIndexed { idx, (tx, ty) ->
-                    val sway = sin(roamPhase + idx * 0.8f) * 3.5f
-                    drawSnowPalmTree(Offset(cw * tx, ch * ty), cw * 0.036f, sway)
-                }
+                    // Shared Realm Landmarks: Civilization Citadel (Center), 4 Defense Cannons, 4 Fortresses
+                    GameCatalog.npcCitadels.forEach { npc ->
+                        val showNpc = when (activeFilter) {
+                            WorldMapFilter.ALL -> true
+                            WorldMapFilter.CASTLES -> npc.archetype == CitadelArchetype.CIVILIZATION
+                            WorldMapFilter.FORTRESSES -> npc.archetype == CitadelArchetype.FORTRESS ||
+                                npc.archetype == CitadelArchetype.CANNON ||
+                                npc.archetype == CitadelArchetype.CIVILIZATION
+                            WorldMapFilter.BEASTS, WorldMapFilter.MINES -> npc.archetype == CitadelArchetype.CIVILIZATION
+                        }
+                        if (!showNpc) return@forEach
 
-                // Animated Dotted Glowing March Troop Lines toward Resource Nodes, NPC Bastions & Player Citadels
-                state.marches.forEach { march ->
-                    val targetNode = state.worldNodes.firstOrNull { it.id == march.nodeId }
-                    val targetNpc = GameCatalog.npcCitadels.firstOrNull { it.id == march.nodeId }
-                    val targetCloud = otherCitadels.firstOrNull { it.userId == march.nodeId }
-                    val targetPt = when {
-                        targetNode != null -> Offset(cw * targetNode.posX, ch * targetNode.posY)
-                        targetNpc != null -> Offset(cw * targetNpc.posX, ch * targetNpc.posY)
-                        targetCloud != null -> Offset(cw * targetCloud.mapX.toFloat(), ch * targetCloud.mapY.toFloat())
-                        else -> null
-                    }
-                    if (targetPt != null) {
-                        val lineColor = if (march.returning) EmeraldSafe else WarmGold
-                        drawLine(
-                            color = lineColor.copy(alpha = 0.88f),
-                            start = cityCenter,
-                            end = targetPt,
-                            strokeWidth = 4.5f,
-                            pathEffect = PathEffect.dashPathEffect(floatArrayOf(14f, 10f), -dashOffset)
+                        val aimAngle = when (npc.id) {
+                            "cannon_north" -> 0f
+                            "cannon_east" -> 90f
+                            "cannon_south" -> 180f
+                            "cannon_west" -> 270f
+                            else -> 0f
+                        }
+                        WorldCitadelLandmark(
+                            tag = npc.allianceTag,
+                            title = if (str.isRtl) npc.nameAr else npc.nameEn,
+                            furnaceLevel = npc.furnaceLevel,
+                            power = npc.power,
+                            accent = Color(npc.bannerColorHex),
+                            avatarHeroId = npc.avatarHeroId,
+                            frameStyle = "ROYAL_GOLD",
+                            archetype = npc.archetype,
+                            cannonAimDeg = aimAngle,
+                            isHomeCitadel = false,
+                            shieldActive = npc.archetype == CitadelArchetype.CIVILIZATION && civPhase == 2,
+                            animPhase = roamPhase,
+                            normX = npc.posX,
+                            normY = npc.posY,
+                            mapWidthPx = worldW,
+                            mapHeightPx = worldH,
+                            testTag = "npc_citadel_${npc.id}",
+                            onClick = {
+                                scoutReportText = null
+                                selectedNpcCitadel = npc
+                            }
                         )
-                        val progress = if (march.totalSec > 0) 1f - (march.remainingSec.toFloat() / march.totalSec) else 0.5f
-                        val squadPos = if (march.returning) {
-                            Offset(
-                                targetPt.x + (cityCenter.x - targetPt.x) * progress,
-                                targetPt.y + (cityCenter.y - targetPt.y) * progress
-                            )
-                        } else {
-                            Offset(
-                                cityCenter.x + (targetPt.x - cityCenter.x) * progress,
-                                cityCenter.y + (targetPt.y - cityCenter.y) * progress
+                    }
+
+                    // REAL Cloud Player Citadels synced live via Firestore world_citadels
+                    if (activeFilter == WorldMapFilter.ALL || activeFilter == WorldMapFilter.CASTLES) {
+                        otherCitadels.forEach { citadel ->
+                            val coordX = citadel.mapX.toFloat().coerceIn(0.08f, 0.92f)
+                            val coordY = citadel.mapY.toFloat().coerceIn(0.10f, 0.90f)
+                            WorldCitadelLandmark(
+                                tag = citadel.allianceTag.ifBlank { "NILE" },
+                                title = citadel.chiefName.ifBlank { "Pharaoh" },
+                                furnaceLevel = citadel.furnaceLevel.toInt(),
+                                power = citadel.totalPower.toInt(),
+                                accent = NileTurquoise,
+                                avatarHeroId = citadel.avatarHeroId,
+                                frameStyle = citadel.frameStyle,
+                                archetype = CitadelArchetype.CASTLE,
+                                cannonAimDeg = 0f,
+                                isHomeCitadel = false,
+                                shieldActive = citadel.shieldActive,
+                                animPhase = roamPhase,
+                                normX = coordX,
+                                normY = coordY,
+                                mapWidthPx = worldW,
+                                mapHeightPx = worldH,
+                                testTag = "cloud_citadel_${citadel.userId}",
+                                onClick = {
+                                    scoutReportText = null
+                                    selectedCloudCitadel = citadel
+                                }
                             )
                         }
-                        drawCircle(color = lineColor.copy(alpha = 0.28f), radius = 19f, center = squadPos)
-                        drawCircle(color = SlateAbyss, radius = 12f, center = squadPos)
-                        drawCircle(color = lineColor, radius = 8f, center = squadPos)
+                    }
+
+                    // Nile Beasts & Resource Mines rendered crisply directly on terrain
+                    state.worldNodes.forEachIndexed { idx, node ->
+                        val isBeast = node.type == WorldNodeType.POLAR_BEAR ||
+                            node.type == WorldNodeType.FROST_BEAST ||
+                            node.type == WorldNodeType.YETI_BOSS
+
+                        val showNode = when (activeFilter) {
+                            WorldMapFilter.ALL -> true
+                            WorldMapFilter.CASTLES, WorldMapFilter.FORTRESSES -> false
+                            WorldMapFilter.BEASTS -> isBeast
+                            WorldMapFilter.MINES -> !isBeast
+                        }
+                        if (!showNode) return@forEachIndexed
+
+                        val bobX = if (isBeast) (sin(roamPhase + idx * 1.4f) * 8f).roundToInt() else 0
+                        val bobY = if (isBeast) (sin(roamPhase * 1.5f + idx) * 5f).roundToInt() else 0
+
+                        val rarityColor = when (node.type) {
+                            WorldNodeType.YETI_BOSS -> MythicPurple
+                            WorldNodeType.FROST_BEAST -> CrimsonAlert
+                            WorldNodeType.POLAR_BEAR -> FurnaceOrange
+                            WorldNodeType.IRON_DEPOSIT -> EpicViolet
+                            WorldNodeType.COAL_VEIN -> RareBlue
+                            WorldNodeType.ANCIENT_TIMBER -> EmeraldSafe
+                        }
+                        val isSelected = selectedNodeId == node.id
+
+                        Column(
+                            modifier = Modifier
+                                .offset {
+                                    IntOffset(
+                                        (worldW * node.posX).roundToInt() - 52.dp.toPx().roundToInt() + bobX,
+                                        (worldH * node.posY).roundToInt() - 48.dp.toPx().roundToInt() + bobY
+                                    )
+                                }
+                                .width(104.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .clickable { onSelectNode(node.id) }
+                                .testTag("world_node_${node.id}")
+                                .padding(2.dp),
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(2.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(if (node.type == WorldNodeType.YETI_BOSS) 78.dp else 64.dp)
+                                    .then(
+                                        if (isSelected) {
+                                            Modifier.border(2.dp, FrostWhite, CircleShape)
+                                        } else {
+                                            Modifier
+                                        }
+                                    ),
+                                contentAlignment = Alignment.Center
+                            ) {
+                                if (isBeast) {
+                                    WorldLivingCreatureArt(
+                                        type = node.type,
+                                        animPhase = roamPhase + idx,
+                                        modifier = Modifier.fillMaxSize(0.92f)
+                                    )
+                                } else {
+                                    WorldResourceMineArt(
+                                        type = node.type,
+                                        animPhase = roamPhase + idx,
+                                        modifier = Modifier.fillMaxSize(0.92f)
+                                    )
+                                }
+                            }
+
+                            Row(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SlateAbyss.copy(alpha = 0.90f))
+                                    .border(1.dp, rarityColor.copy(alpha = 0.85f), RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp),
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(4.dp)
+                            ) {
+                                Text(
+                                    text = "${str.levelShort}.${node.level}",
+                                    fontSize = 8.5.sp,
+                                    color = WarmGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = str.nodeName(node.type),
+                                    fontSize = 8.5.sp,
+                                    color = FrostWhite,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
+                            if (isBeast) {
+                                Text(
+                                    text = "⚔ ${formatCompact(node.powerReq)}",
+                                    fontSize = 8.5.sp,
+                                    color = IceGlow,
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(6.dp))
+                                        .background(SlateAbyss.copy(alpha = 0.82f))
+                                        .padding(horizontal = 5.dp, vertical = 1.dp)
+                                )
+                            }
+                        }
+                    }
+
+                    // Live countdown badges over marching squads
+                    state.marches.forEach { march ->
+                        val targetNode = state.worldNodes.firstOrNull { it.id == march.nodeId }
+                        val targetNpc = GameCatalog.npcCitadels.firstOrNull { it.id == march.nodeId }
+                        val targetCloud = otherCitadels.firstOrNull { it.userId == march.nodeId }
+                        val tx = targetNode?.posX ?: targetNpc?.posX ?: targetCloud?.mapX?.toFloat()
+                        val ty = targetNode?.posY ?: targetNpc?.posY ?: targetCloud?.mapY?.toFloat()
+                        if (tx != null && ty != null) {
+                            val progress = if (march.totalSec > 0) 1f - (march.remainingSec.toFloat() / march.totalSec) else 0.5f
+                            val sx = if (march.returning) tx + (homeX - tx) * progress else homeX + (tx - homeX) * progress
+                            val sy = if (march.returning) ty + (homeY - ty) * progress else homeY + (ty - homeY) * progress
+                            Box(
+                                modifier = Modifier
+                                    .offset {
+                                        IntOffset(
+                                            (worldW * sx).roundToInt() - 24.dp.toPx().roundToInt(),
+                                            (worldH * sy).roundToInt() - 32.dp.toPx().roundToInt()
+                                        )
+                                    }
+                                    .clip(RoundedCornerShape(8.dp))
+                                    .background(SlateAbyss.copy(alpha = 0.92f))
+                                    .border(1.dp, if (march.returning) EmeraldSafe else WarmGold, RoundedCornerShape(8.dp))
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = "⚔ ${march.remainingSec}s",
+                                    fontSize = 9.sp,
+                                    color = if (march.returning) EmeraldSafe else WarmGold,
+                                    fontWeight = FontWeight.Bold
+                                )
+                            }
+                        }
                     }
                 }
             }
 
-            // Home City Citadel Marker with Alliance Banner & Furnace Level Crown
+            // Top-Start: Clickable GPS 2000x2000 Jumper + Bi-Weekly Event Pill + Online Players Indicator
             Column(
                 modifier = Modifier
-                    .offset {
-                        IntOffset(
-                            (w * 0.50f).roundToInt() - 48.dp.toPx().roundToInt(),
-                            (h * 0.52f).roundToInt() - 44.dp.toPx().roundToInt()
-                        )
-                    }
-                    .width(96.dp),
-                horizontalAlignment = Alignment.CenterHorizontally
+                    .align(Alignment.TopStart)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                Box(
+                Row(
                     modifier = Modifier
-                        .size(56.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF0E1B2B).copy(alpha = 0.92f))
-                        .border(2.2.dp, WarmGold, CircleShape),
-                    contentAlignment = Alignment.Center
-                ) {
-                    FurnaceVectorIllustration(
-                        level = state.furnace.level,
-                        overdrive = state.furnace.overdrive,
-                        modifier = Modifier.size(44.dp)
-                    )
-                }
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(8.dp))
+                        .defaultMinSize(minHeight = 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(SlateAbyss.copy(alpha = 0.90f))
-                        .border(1.dp, WarmGold.copy(alpha = 0.75f), RoundedCornerShape(8.dp))
-                        .padding(horizontal = 6.dp, vertical = 1.dp)
+                        .border(1.dp, zoneColor.copy(alpha = 0.80f), RoundedCornerShape(10.dp))
+                        .clickable { showJumpDialog = true }
+                        .testTag("world_gps_jumper")
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    val tagPrefix = if (state.allianceTag.isNotBlank()) "[${state.allianceTag}] " else ""
+                    Icon(Icons.Default.MyLocation, contentDescription = str.worldJumpTitle, tint = zoneColor, modifier = Modifier.size(13.dp))
                     Text(
-                        text = "$tagPrefix${str.levelShort}.${state.furnace.level}",
-                        fontSize = 10.sp,
-                        color = WarmGold,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        text = "X:$gpsX Y:$gpsY • $zoneLabel",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = zoneColor,
+                        fontWeight = FontWeight.Bold
                     )
                 }
-            }
 
-            // Rival NPC Alliance Strongholds on Nile Banks
-            GameCatalog.npcCitadels.forEach { npc ->
-                val bannerColor = Color(npc.bannerColorHex)
-                CitadelMarkerCard(
-                    tag = npc.allianceTag,
-                    title = if (str.isRtl) npc.nameAr else npc.nameEn,
-                    furnaceLevel = npc.furnaceLevel,
-                    power = npc.power,
-                    accent = bannerColor,
-                    avatarHeroId = null,
-                    frameStyle = "ROYAL_GOLD",
-                    normX = npc.posX,
-                    normY = npc.posY,
-                    mapWidthPx = w,
-                    mapHeightPx = h,
-                    testTag = "npc_citadel_${npc.id}",
-                    onClick = {
-                        scoutReportText = null
-                        selectedNpcCitadel = npc
-                    }
-                )
-            }
-
-            // Live Cloud Player Citadels synced via Firestore
-            otherCitadels.forEach { citadel ->
-                val coordX = citadel.mapX.toFloat().coerceIn(0.10f, 0.90f)
-                val coordY = citadel.mapY.toFloat().coerceIn(0.14f, 0.86f)
-                CitadelMarkerCard(
-                    tag = citadel.allianceTag.ifBlank { "KMT" },
-                    title = citadel.chiefName.ifBlank { "Pharaoh" },
-                    furnaceLevel = citadel.furnaceLevel.toInt(),
-                    power = citadel.totalPower.toInt(),
-                    accent = NileTurquoise,
-                    avatarHeroId = citadel.avatarHeroId,
-                    frameStyle = citadel.frameStyle,
-                    normX = coordX,
-                    normY = coordY,
-                    mapWidthPx = w,
-                    mapHeightPx = h,
-                    testTag = "cloud_citadel_${citadel.userId}",
-                    onClick = {
-                        scoutReportText = null
-                        selectedCloudCitadel = citadel
-                    }
-                )
-            }
-
-            // Roaming Animated Beasts & Glowing Rarity-Bordered Resource Mines
-            state.worldNodes.forEachIndexed { idx, node ->
-                val isBeast = node.type == WorldNodeType.POLAR_BEAR ||
-                    node.type == WorldNodeType.FROST_BEAST ||
-                    node.type == WorldNodeType.YETI_BOSS
-
-                val bobX = if (isBeast) (sin(roamPhase + idx * 1.3f) * 6f).roundToInt() else 0
-                val bobY = if (isBeast) (sin(roamPhase * 1.4f + idx) * 4f).roundToInt() else 0
-
-                val rarityBorderColor = when (node.type) {
-                    WorldNodeType.YETI_BOSS -> MythicPurple
-                    WorldNodeType.FROST_BEAST -> CrimsonAlert
-                    WorldNodeType.POLAR_BEAR -> FurnaceOrange
-                    WorldNodeType.IRON_DEPOSIT -> EpicViolet
-                    WorldNodeType.COAL_VEIN -> RareBlue
-                    WorldNodeType.ANCIENT_TIMBER -> EmeraldSafe
-                }
-
-                Column(
+                // Bi-Weekly Event Pill
+                Row(
                     modifier = Modifier
-                        .offset {
-                            IntOffset(
-                                (w * node.posX).roundToInt() - 46.dp.toPx().roundToInt() + bobX,
-                                (h * node.posY).roundToInt() - 34.dp.toPx().roundToInt() + bobY
-                            )
-                        }
-                        .width(92.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(
-                            Brush.verticalGradient(
-                                listOf(SlateCard.copy(alpha = 0.94f), SlateAbyss.copy(alpha = 0.96f))
-                            )
-                        )
+                        .defaultMinSize(minHeight = 34.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SlateAbyss.copy(alpha = 0.90f))
                         .border(
-                            width = if (selectedNodeId == node.id) 2.5.dp else 1.5.dp,
-                            color = if (selectedNodeId == node.id) FrostWhite else rarityBorderColor,
-                            shape = RoundedCornerShape(14.dp)
+                            1.2.dp,
+                            if (civPhase == 1) CrimsonAlert else FurnaceOrange,
+                            RoundedCornerShape(10.dp)
                         )
-                        .clickable { onSelectNode(node.id) }
-                        .testTag("world_node_${node.id}")
-                        .padding(5.dp),
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(2.dp)
+                        .clickable { showEventsModal = true }
+                        .testTag("world_events_button")
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(5.dp)
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(4.dp)) {
-                        when (node.type) {
-                            WorldNodeType.COAL_VEIN -> ResourceVectorIcon(ResIconType.COAL, size = 16.dp)
-                            WorldNodeType.ANCIENT_TIMBER -> ResourceVectorIcon(ResIconType.WOOD, size = 16.dp)
-                            WorldNodeType.IRON_DEPOSIT -> ResourceVectorIcon(ResIconType.IRON, size = 16.dp)
-                            else -> WorldBeastVectorBadge(node.type, modifier = Modifier.size(18.dp))
-                        }
+                    Text(
+                        text = "🏛 ${str.worldEventsBtn} • ${formatEventDuration(civRemSec)}",
+                        fontSize = 10.sp,
+                        color = if (civPhase == 1) CrimsonAlert else WarmGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                    if (hasClaimableEventReward) {
                         Box(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(6.dp))
-                                .background(rarityBorderColor.copy(alpha = 0.25f))
-                                .padding(horizontal = 4.dp, vertical = 1.dp)
-                        ) {
-                            Text("${str.levelShort}.${node.level}", style = MaterialTheme.typography.labelSmall, color = WarmGold, fontSize = 9.sp)
+                                .size(7.dp)
+                                .clip(CircleShape)
+                                .background(EmeraldSafe)
+                        )
+                    }
+                }
+
+                // Real players status / Sign-in CTA
+                if (currentUserId == null) {
+                    Row(
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 32.dp)
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SlateCard.copy(alpha = 0.92f))
+                            .border(1.dp, NileTurquoise.copy(alpha = 0.85f), RoundedCornerShape(10.dp))
+                            .clickable { onOpenSignIn() }
+                            .testTag("world_signin_cta")
+                            .padding(horizontal = 9.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(5.dp)
+                    ) {
+                        Icon(Icons.Default.PersonAdd, contentDescription = null, tint = NileTurquoise, modifier = Modifier.size(14.dp))
+                        Text(
+                            text = str.worldSignInForPlayers,
+                            fontSize = 9.5.sp,
+                            color = NileTurquoise,
+                            fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                } else {
+                    Row(
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(SlateAbyss.copy(alpha = 0.86f))
+                            .border(1.dp, if (otherCitadels.isEmpty()) SlateBorder else NileTurquoise.copy(alpha = 0.65f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 8.dp, vertical = 4.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(4.dp)
+                    ) {
+                        Icon(
+                            Icons.Default.Castle,
+                            contentDescription = null,
+                            tint = if (otherCitadels.isEmpty()) MistText else NileTurquoise,
+                            modifier = Modifier.size(12.dp)
+                        )
+                        Text(
+                            text = if (otherCitadels.isEmpty()) str.worldRealPlayersEmpty else "${otherCitadels.size} ${str.worldRealPlayersCount}",
+                            fontSize = 9.sp,
+                            color = if (otherCitadels.isEmpty()) MistText else IceGlow
+                        )
+                    }
+                }
+            }
+
+            // Top-End: Interactive Mini-Map Radar + Quick Zoom Pill
+            Column(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                WorldMiniMapRadar(
+                    homeX = homeX,
+                    homeY = homeY,
+                    camX = camX.value,
+                    camY = camY.value,
+                    viewportRatioW = (viewportW / worldW).coerceIn(0.12f, 1f),
+                    viewportRatioH = (viewportH / worldH).coerceIn(0.12f, 1f),
+                    otherCitadels = otherCitadels,
+                    onJumpTo = { nx, ny ->
+                        scope.launch { camX.animateTo(nx.coerceIn(minCamX, maxCamX), tween(320)) }
+                        scope.launch { camY.animateTo(ny.coerceIn(minCamY, maxCamY), tween(320)) }
+                    }
+                )
+
+                Row(
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(SlateAbyss.copy(alpha = 0.88f))
+                        .border(1.dp, WarmGold.copy(alpha = 0.7f), RoundedCornerShape(10.dp))
+                        .clickable {
+                            val nextZoom = when {
+                                currentZoom > 0.90f -> 0.78f
+                                currentZoom > 0.56f -> 0.44f
+                                else -> 1.05f
+                            }
+                            scope.launch { zoomAnim.animateTo(nextZoom, tween(260)) }
                         }
+                        .testTag("world_zoom_button")
+                        .padding(horizontal = 9.dp, vertical = 5.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    Icon(
+                        imageVector = if (currentZoom < 0.56f) Icons.Default.ZoomIn else Icons.Default.ZoomOut,
+                        contentDescription = str.worldZoomToggle,
+                        tint = WarmGold,
+                        modifier = Modifier.size(15.dp)
+                    )
+                    Text(
+                        text = "${((currentZoom * 10f).roundToInt() / 10f)}x",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = WarmGold,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+            }
+
+            // Bottom-Start Radar Search + Filter Bar
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomStart)
+                    .padding(start = 10.dp, end = 136.dp, bottom = 10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp)
+            ) {
+                if (activeMiniBattle != null) {
+                    MiniBattleOverlayCard(
+                        battle = activeMiniBattle,
+                        onOpenMailbox = onOpenMailbox,
+                        onDismiss = onDismissMiniBattle
+                    )
+                }
+
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Button(
+                        onClick = { showRadarSearchDialog = true },
+                        modifier = Modifier
+                            .defaultMinSize(minHeight = 36.dp)
+                            .testTag("world_search_button"),
+                        colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = SlateAbyss),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                    ) {
+                        Icon(Icons.Default.Search, contentDescription = str.worldSearchBtn, modifier = Modifier.size(15.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text(str.worldSearchBtn, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                     }
 
-                    Text(
-                        text = str.nodeName(node.type),
-                        fontSize = 8.5.sp,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        color = FrostWhite,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                    if (isBeast) {
-                        Text(text = "⚔ ${node.powerReq}", fontSize = 8.5.sp, color = MistText)
+                    LazyRow(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        val filterItems = listOf(
+                            WorldMapFilter.ALL to str.worldFilterAll,
+                            WorldMapFilter.CASTLES to "🏰 ${str.worldFilterCastles}",
+                            WorldMapFilter.FORTRESSES to "🛡 ${str.worldFilterFortresses}",
+                            WorldMapFilter.BEASTS to "🐊 ${str.worldFilterBeasts}",
+                            WorldMapFilter.MINES to "⛏ ${str.worldFilterMines}"
+                        )
+                        items(filterItems, key = { it.first.name }) { (filter, label) ->
+                            val selected = activeFilter == filter
+                            FilterChip(
+                                selected = selected,
+                                onClick = {
+                                    activeFilter = filter
+                                    val targetCoords: Pair<Float, Float>? = when (filter) {
+                                        WorldMapFilter.ALL -> null
+                                        WorldMapFilter.CASTLES -> {
+                                            otherCitadels.firstOrNull()?.let { it.mapX.toFloat() to it.mapY.toFloat() }
+                                                ?: (homeX to homeY)
+                                        }
+                                        WorldMapFilter.FORTRESSES -> CIV_CITADEL_X to CIV_CITADEL_Y
+                                        WorldMapFilter.BEASTS -> {
+                                            state.worldNodes.firstOrNull {
+                                                it.type == WorldNodeType.POLAR_BEAR ||
+                                                    it.type == WorldNodeType.FROST_BEAST ||
+                                                    it.type == WorldNodeType.YETI_BOSS
+                                            }?.let { it.posX to it.posY }
+                                        }
+                                        WorldMapFilter.MINES -> {
+                                            state.worldNodes.firstOrNull {
+                                                it.type == WorldNodeType.COAL_VEIN ||
+                                                    it.type == WorldNodeType.ANCIENT_TIMBER ||
+                                                    it.type == WorldNodeType.IRON_DEPOSIT
+                                            }?.let { it.posX to it.posY }
+                                        }
+                                    }
+                                    if (targetCoords != null) {
+                                        scope.launch { camX.animateTo(targetCoords.first.coerceIn(minCamX, maxCamX), tween(420)) }
+                                        scope.launch { camY.animateTo(targetCoords.second.coerceIn(minCamY, maxCamY), tween(420)) }
+                                    }
+                                },
+                                label = { Text(label, fontSize = 10.sp) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = SlateAbyss.copy(alpha = 0.88f),
+                                    selectedContainerColor = WarmGold,
+                                    labelColor = FrostWhite,
+                                    selectedLabelColor = SlateAbyss
+                                ),
+                                border = FilterChipDefaults.filterChipBorder(
+                                    enabled = true,
+                                    selected = selected,
+                                    borderColor = SlateBorder
+                                )
+                            )
+                        }
                     }
+                }
+            }
+
+            // Bottom-End Quick Navigation: Civilization Citadel (1000,1000) & My Citadel with Distance
+            Column(
+                modifier = Modifier
+                    .align(Alignment.BottomEnd)
+                    .padding(10.dp),
+                verticalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalAlignment = Alignment.End
+            ) {
+                Button(
+                    onClick = {
+                        scope.launch { camX.animateTo(CIV_CITADEL_X.coerceIn(minCamX, maxCamX), tween(420)) }
+                        scope.launch { camY.animateTo(CIV_CITADEL_Y.coerceIn(minCamY, maxCamY), tween(420)) }
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("world_civ_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = FurnaceOrange,
+                        contentColor = SlateAbyss
+                    ),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Text("🏛 ${str.worldCivCitadel}", fontSize = 10.sp, fontWeight = FontWeight.Bold)
+                }
+
+                Button(
+                    onClick = {
+                        scope.launch { camX.animateTo(homeX.coerceIn(minCamX, maxCamX), tween(380)) }
+                        scope.launch { camY.animateTo(homeY.coerceIn(minCamY, maxCamY), tween(380)) }
+                    },
+                    modifier = Modifier
+                        .defaultMinSize(minHeight = 40.dp)
+                        .testTag("world_home_button"),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = if (distFromHome > 0.08f) WarmGold else SlateCard.copy(alpha = 0.92f),
+                        contentColor = if (distFromHome > 0.08f) SlateAbyss else WarmGold
+                    ),
+                    border = BorderStroke(1.2.dp, WarmGold),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp)
+                ) {
+                    Icon(Icons.Default.Home, contentDescription = str.worldBackHome, modifier = Modifier.size(15.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
+                    val homeText = if (distFromHome > 0.10f) "${str.worldBackHome} (${homeDistanceMeters}m)" else str.worldBackHome
+                    Text(homeText, fontSize = 10.5.sp, fontWeight = FontWeight.Bold)
                 }
             }
         }
@@ -497,13 +933,17 @@ fun WorldMapScreen(
         Surface(color = SlateSurface, tonalElevation = 4.dp) {
             Column(modifier = Modifier.fillMaxWidth().padding(10.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                 if (state.marches.isEmpty()) {
-                    Text(str.noMarches, style = MaterialTheme.typography.bodyMedium, color = MistText)
+                    Text(
+                        text = "${str.worldExploreHint} • ${str.noMarches}",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MistText
+                    )
                 } else {
                     LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                         items(state.marches, key = { it.id }) { m ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = SlateCard),
-                                border = androidx.compose.foundation.BorderStroke(1.2.dp, if (m.returning) EmeraldSafe else WarmGold)
+                                border = BorderStroke(1.2.dp, if (m.returning) EmeraldSafe else WarmGold)
                             ) {
                                 Row(
                                     modifier = Modifier.padding(horizontal = 10.dp, vertical = 7.dp),
@@ -546,6 +986,49 @@ fun WorldMapScreen(
         )
     }
 
+    if (showEventsModal) {
+        WorldEventsModal(
+            state = state,
+            otherCitadels = otherCitadels,
+            onLocateCoords = { tx, ty ->
+                scope.launch { camX.animateTo(tx.coerceIn(0.08f, 0.92f), tween(420)) }
+                scope.launch { camY.animateTo(ty.coerceIn(0.10f, 0.90f), tween(420)) }
+            },
+            onClaimMilestone = onClaimWorldEventReward,
+            onDismiss = { showEventsModal = false }
+        )
+    }
+
+    if (showRadarSearchDialog) {
+        WorldRadarSearchDialog(
+            onScanAndJump = { type, level ->
+                val scanned = onScanTarget(type, level)
+                showRadarSearchDialog = false
+                onSelectNode(scanned.id)
+                scope.launch { camX.animateTo(scanned.posX.coerceIn(0.08f, 0.92f), tween(420)) }
+                scope.launch { camY.animateTo(scanned.posY.coerceIn(0.10f, 0.90f), tween(420)) }
+            },
+            onDismiss = { showRadarSearchDialog = false }
+        )
+    }
+
+    if (showJumpDialog) {
+        val curGpsX = (camX.value * 2000f).roundToInt().coerceIn(1, 2000)
+        val curGpsY = ((1f - camY.value) * 2000f).roundToInt().coerceIn(1, 2000)
+        WorldCoordinateJumpDialog(
+            currentGpsX = curGpsX,
+            currentGpsY = curGpsY,
+            homeX = homeX,
+            homeY = homeY,
+            onJump = { tx, ty ->
+                scope.launch { camX.animateTo(tx.coerceIn(0.06f, 0.94f), tween(380)) }
+                scope.launch { camY.animateTo(ty.coerceIn(0.06f, 0.94f), tween(380)) }
+                showJumpDialog = false
+            },
+            onDismiss = { showJumpDialog = false }
+        )
+    }
+
     val activeNpc = selectedNpcCitadel
     val activeCloud = selectedCloudCitadel
     if (activeNpc != null || activeCloud != null) {
@@ -554,8 +1037,10 @@ fun WorldMapScreen(
         val cTag = activeNpc?.allianceTag ?: activeCloud!!.allianceTag
         val cFurnace = activeNpc?.furnaceLevel ?: activeCloud!!.furnaceLevel.toInt()
         val cPower = activeNpc?.power ?: activeCloud!!.totalPower.toInt()
-        val cAvatar = activeCloud?.avatarHeroId
+        val cAvatar = activeCloud?.avatarHeroId ?: activeNpc?.avatarHeroId
         val cFrame = activeCloud?.frameStyle ?: "ROYAL_GOLD"
+        val cx = ((activeNpc?.posX ?: activeCloud!!.mapX.toFloat()) * 2000f).roundToInt().coerceIn(1, 2000)
+        val cy = ((1f - (activeNpc?.posY ?: activeCloud!!.mapY.toFloat())) * 2000f).roundToInt().coerceIn(1, 2000)
 
         AlertDialog(
             onDismissRequest = {
@@ -566,13 +1051,16 @@ fun WorldMapScreen(
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                     if (cAvatar != null) {
-                        FramedHeroAvatar(heroId = cAvatar, frameStyle = cFrame, size = 44.dp)
+                        FramedHeroAvatar(heroId = cAvatar, frameStyle = cFrame, size = 46.dp)
                     } else {
                         Icon(Icons.Default.Castle, contentDescription = null, tint = WarmGold, modifier = Modifier.size(34.dp))
                     }
                     Column {
-                        if (cTag.isNotBlank()) {
-                            Text("[$cTag]", fontSize = 11.sp, color = NileTurquoise, fontWeight = FontWeight.Bold)
+                        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            if (cTag.isNotBlank()) {
+                                Text("[$cTag]", fontSize = 11.sp, color = NileTurquoise, fontWeight = FontWeight.Bold)
+                            }
+                            Text("X:$cx Y:$cy", fontSize = 10.sp, color = MistText)
                         }
                         Text(cTitle, color = WarmGold, style = MaterialTheme.typography.titleMedium)
                     }
@@ -582,6 +1070,9 @@ fun WorldMapScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text("${str.furnace}: ${str.levelShort}.$cFurnace  •  ⚔ ${str.power}: $cPower", color = IceGlow)
                     Text("${str.power}: $playerPower vs $cPower", color = FrostWhite, style = MaterialTheme.typography.bodyMedium)
+                    if (activeCloud?.shieldActive == true) {
+                        Text("🛡 ${str.worldShieldActive}", color = NileTurquoise, style = MaterialTheme.typography.labelMedium)
+                    }
                     if (activeNpc != null) {
                         Text(
                             text = "🎁 +${activeNpc.rewardCoal} ${str.coal} • +${activeNpc.rewardWood} ${str.wood} • +${activeNpc.rewardXp} XP",
@@ -645,7 +1136,200 @@ fun WorldMapScreen(
 }
 
 @Composable
-private fun CitadelMarkerCard(
+private fun WorldCoordinateJumpDialog(
+    currentGpsX: Int,
+    currentGpsY: Int,
+    homeX: Float,
+    homeY: Float,
+    onJump: (Float, Float) -> Unit,
+    onDismiss: () -> Unit
+) {
+    val str = LocalAppStrings.current
+    var inputX by remember { mutableStateOf(currentGpsX.toString()) }
+    var inputY by remember { mutableStateOf(currentGpsY.toString()) }
+
+    AlertDialog(
+        onDismissRequest = onDismiss,
+        containerColor = SlateCard,
+        title = { Text(str.worldJumpTitle, color = WarmGold, style = MaterialTheme.typography.titleMedium) },
+        text = {
+            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedTextField(
+                        value = inputX,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) inputX = it },
+                        label = { Text("X (1-2000)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                    OutlinedTextField(
+                        value = inputY,
+                        onValueChange = { if (it.length <= 4 && it.all(Char::isDigit)) inputY = it },
+                        label = { Text("Y (1-2000)") },
+                        singleLine = true,
+                        keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
+                        modifier = Modifier.weight(1f)
+                    )
+                }
+                Text(
+                    text = if (str.isRtl) "معالم سريعة:" else "Quick Landmarks:",
+                    style = MaterialTheme.typography.labelMedium,
+                    color = IceGlow
+                )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                        OutlinedButton(
+                            onClick = { onJump(homeX, homeY) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("🏠 ${str.worldBackHome}", fontSize = 11.sp, color = WarmGold, maxLines = 1)
+                        }
+                        OutlinedButton(
+                            onClick = { onJump(CIV_CITADEL_X, CIV_CITADEL_Y) },
+                            modifier = Modifier.weight(1f)
+                        ) {
+                            Text("🏛 ${str.worldCivCitadel}", fontSize = 11.sp, color = FurnaceOrange, maxLines = 1)
+                        }
+                    }
+                    GameCatalog.npcCitadels
+                        .filter { it.archetype == CitadelArchetype.FORTRESS }
+                        .chunked(2)
+                        .forEach { pair ->
+                            Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                                pair.forEach { fort ->
+                                    OutlinedButton(
+                                        onClick = { onJump(fort.posX, fort.posY) },
+                                        modifier = Modifier.weight(1f),
+                                        contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp)
+                                    ) {
+                                        Text(
+                                            text = if (str.isRtl) fort.nameAr else fort.nameEn,
+                                            fontSize = 10.sp,
+                                            color = NileTurquoise,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
+                        }
+                }
+            }
+        },
+        confirmButton = {
+            Button(
+                onClick = {
+                    val nx = ((inputX.toIntOrNull() ?: currentGpsX).coerceIn(1, 2000)) / 2000f
+                    val ny = 1f - ((inputY.toIntOrNull() ?: currentGpsY).coerceIn(1, 2000)) / 2000f
+                    onJump(nx, ny)
+                },
+                colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = SlateAbyss)
+            ) {
+                Text(str.worldJumpCoordBtn, fontWeight = FontWeight.Bold)
+            }
+        },
+        dismissButton = {
+            TextButton(onClick = onDismiss) {
+                Text(str.close, color = MistText)
+            }
+        }
+    )
+}
+
+@Composable
+private fun WorldMiniMapRadar(
+    homeX: Float,
+    homeY: Float,
+    camX: Float,
+    camY: Float,
+    viewportRatioW: Float,
+    viewportRatioH: Float,
+    otherCitadels: List<WorldCitadel>,
+    onJumpTo: (Float, Float) -> Unit
+) {
+    Box(
+        modifier = Modifier
+            .size(88.dp)
+            .clip(RoundedCornerShape(12.dp))
+            .background(SlateAbyss.copy(alpha = 0.90f))
+            .border(1.4.dp, WarmGold.copy(alpha = 0.78f), RoundedCornerShape(12.dp))
+            .testTag("world_minimap_radar")
+            .pointerInput(Unit) {
+                detectTapGestures { offset ->
+                    val nx = (offset.x / size.width.toFloat()).coerceIn(0.05f, 0.95f)
+                    val ny = (offset.y / size.height.toFloat()).coerceIn(0.05f, 0.95f)
+                    onJumpTo(nx, ny)
+                }
+            }
+    ) {
+        Canvas(modifier = Modifier.fillMaxSize()) {
+            val w = size.width
+            val h = size.height
+
+            // Nile river channel
+            drawRect(
+                color = IceCyan.copy(alpha = 0.38f),
+                topLeft = Offset(w * 0.185f, 0f),
+                size = Size(w * 0.048f, h)
+            )
+            // Zone concentric rings
+            drawCircle(
+                color = NileTurquoise.copy(alpha = 0.38f),
+                radius = w * 0.37f,
+                center = Offset(w * 0.50f, h * 0.50f),
+                style = Stroke(width = 1f)
+            )
+            drawCircle(
+                color = WarmGold.copy(alpha = 0.50f),
+                radius = w * 0.17f,
+                center = Offset(w * 0.50f, h * 0.50f),
+                style = Stroke(width = 1.2f)
+            )
+            // 4 Fortresses & 4 Cannons
+            GameCatalog.npcCitadels.forEach { npc ->
+                when (npc.archetype) {
+                    CitadelArchetype.CIVILIZATION -> {
+                        drawCircle(color = WarmGold, radius = 4.2f, center = Offset(w * npc.posX, h * npc.posY))
+                    }
+                    CitadelArchetype.CANNON -> {
+                        drawCircle(color = FurnaceOrange, radius = 2.2f, center = Offset(w * npc.posX, h * npc.posY))
+                    }
+                    CitadelArchetype.FORTRESS -> {
+                        drawCircle(color = Color(npc.bannerColorHex), radius = 3.2f, center = Offset(w * npc.posX, h * npc.posY))
+                    }
+                    CitadelArchetype.CASTLE -> Unit
+                }
+            }
+            // Real player citadels
+            otherCitadels.forEach { c ->
+                drawCircle(
+                    color = NileTurquoise,
+                    radius = 2.6f,
+                    center = Offset(w * c.mapX.toFloat(), h * c.mapY.toFloat())
+                )
+            }
+            // Player Home Citadel
+            drawCircle(
+                color = EmeraldSafe,
+                radius = 4f,
+                center = Offset(w * homeX, h * homeY)
+            )
+            // Current Camera Viewport frame
+            val boxW = w * viewportRatioW
+            val boxH = h * viewportRatioH
+            drawRect(
+                color = FrostWhite.copy(alpha = 0.85f),
+                topLeft = Offset((w * camX - boxW * 0.5f).coerceIn(0f, w - boxW), (h * camY - boxH * 0.5f).coerceIn(0f, h - boxH)),
+                size = Size(boxW, boxH),
+                style = Stroke(width = 1.4f)
+            )
+        }
+    }
+}
+
+@Composable
+private fun WorldCitadelLandmark(
     tag: String,
     title: String,
     furnaceLevel: Int,
@@ -653,6 +1337,11 @@ private fun CitadelMarkerCard(
     accent: Color,
     avatarHeroId: String?,
     frameStyle: String,
+    archetype: CitadelArchetype,
+    cannonAimDeg: Float,
+    isHomeCitadel: Boolean,
+    shieldActive: Boolean,
+    animPhase: Float,
     normX: Float,
     normY: Float,
     mapWidthPx: Float,
@@ -661,117 +1350,151 @@ private fun CitadelMarkerCard(
     onClick: () -> Unit
 ) {
     val str = LocalAppStrings.current
+    val boxW = when (archetype) {
+        CitadelArchetype.CIVILIZATION -> 162.dp
+        CitadelArchetype.CANNON -> 98.dp
+        CitadelArchetype.FORTRESS -> 136.dp
+        CitadelArchetype.CASTLE -> 124.dp
+    }
+    val artW = when (archetype) {
+        CitadelArchetype.CIVILIZATION -> 148.dp
+        CitadelArchetype.CANNON -> 74.dp
+        CitadelArchetype.FORTRESS -> 118.dp
+        CitadelArchetype.CASTLE -> 104.dp
+    }
+    val artH = when (archetype) {
+        CitadelArchetype.CIVILIZATION -> 124.dp
+        CitadelArchetype.CANNON -> 74.dp
+        CitadelArchetype.FORTRESS -> 96.dp
+        CitadelArchetype.CASTLE -> 84.dp
+    }
+
     Column(
         modifier = Modifier
             .offset {
                 IntOffset(
-                    (mapWidthPx * normX).roundToInt() - 48.dp.toPx().roundToInt(),
-                    (mapHeightPx * normY).roundToInt() - 38.dp.toPx().roundToInt()
+                    (mapWidthPx * normX).roundToInt() - (boxW / 2f).toPx().roundToInt(),
+                    (mapHeightPx * normY).roundToInt() - (artH * 0.72f).toPx().roundToInt()
                 )
             }
-            .width(96.dp)
-            .clip(RoundedCornerShape(12.dp))
-            .background(SlateAbyss.copy(alpha = 0.90f))
-            .border(1.5.dp, accent.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+            .width(boxW)
+            .clip(RoundedCornerShape(14.dp))
             .clickable(onClick = onClick)
             .testTag(testTag)
-            .padding(5.dp),
+            .padding(2.dp),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.spacedBy(2.dp)
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
+        Box(
+            modifier = Modifier.size(width = artW, height = artH),
+            contentAlignment = Alignment.Center
         ) {
-            if (avatarHeroId != null) {
-                FramedHeroAvatar(heroId = avatarHeroId, frameStyle = frameStyle, size = 24.dp)
-            } else {
-                Icon(Icons.Default.Castle, contentDescription = null, tint = accent, modifier = Modifier.size(18.dp))
-            }
-            if (tag.isNotBlank()) {
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(5.dp))
-                        .background(accent.copy(alpha = 0.22f))
-                        .padding(horizontal = 4.dp, vertical = 1.dp)
-                ) {
-                    Text("[$tag]", fontSize = 8.5.sp, color = accent, fontWeight = FontWeight.Bold)
+            when (archetype) {
+                CitadelArchetype.CIVILIZATION -> {
+                    CivilizationCitadelWorldArt(animPhase = animPhase, modifier = Modifier.fillMaxSize())
+                }
+                CitadelArchetype.CANNON -> {
+                    DefenseCannonWorldArt(aimAngleDeg = cannonAimDeg, animPhase = animPhase, modifier = Modifier.fillMaxSize())
+                }
+                CitadelArchetype.FORTRESS -> {
+                    FortressWorldArt(accentColor = accent, level = furnaceLevel, animPhase = animPhase, modifier = Modifier.fillMaxSize())
+                }
+                CitadelArchetype.CASTLE -> {
+                    IsometricCitadelWorldArt(
+                        furnaceLevel = furnaceLevel,
+                        accentColor = accent,
+                        isHomeCitadel = isHomeCitadel,
+                        animPhase = animPhase,
+                        modifier = Modifier.fillMaxSize()
+                    )
                 }
             }
+
+            if (shieldActive) {
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize(0.92f)
+                        .clip(CircleShape)
+                        .background(
+                            Brush.radialGradient(
+                                listOf(
+                                    Color.Transparent,
+                                    NileTurquoise.copy(alpha = 0.24f)
+                                )
+                            )
+                        )
+                        .border(1.6.dp, IceCyan.copy(alpha = 0.75f), CircleShape)
+                )
+            }
+
+            if (avatarHeroId != null && archetype != CitadelArchetype.CANNON) {
+                Box(
+                    modifier = Modifier
+                        .align(Alignment.TopStart)
+                        .padding(start = 6.dp, top = 4.dp)
+                ) {
+                    FramedHeroAvatar(heroId = avatarHeroId, frameStyle = frameStyle, size = 28.dp)
+                }
+            }
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(end = 6.dp, top = 4.dp)
+                    .clip(RoundedCornerShape(7.dp))
+                    .background(SlateAbyss.copy(alpha = 0.90f))
+                    .border(1.dp, accent, RoundedCornerShape(7.dp))
+                    .padding(horizontal = 5.dp, vertical = 1.dp)
+            ) {
+                Text(
+                    text = "${str.levelShort}.$furnaceLevel",
+                    fontSize = 8.5.sp,
+                    color = WarmGold,
+                    fontWeight = FontWeight.Bold
+                )
+            }
         }
-        Text(
-            text = title,
-            fontSize = 9.sp,
-            color = FrostWhite,
-            fontWeight = FontWeight.Bold,
-            maxLines = 1,
-            overflow = TextOverflow.Ellipsis
-        )
-        Text(
-            text = "${str.levelShort}.$furnaceLevel • ⚔ ${formatCompact(power)}",
-            fontSize = 8.sp,
-            color = IceGlow,
-            maxLines = 1
-        )
-    }
-}
 
-private fun DrawScope.drawFrozenPyramid(baseCenter: Offset, s: Float) {
-    val leftFace = Path().apply {
-        moveTo(baseCenter.x, baseCenter.y - s * 1.15f)
-        lineTo(baseCenter.x - s * 1.1f, baseCenter.y)
-        lineTo(baseCenter.x, baseCenter.y + s * 0.25f)
-        close()
-    }
-    val rightFace = Path().apply {
-        moveTo(baseCenter.x, baseCenter.y - s * 1.15f)
-        lineTo(baseCenter.x + s * 1.1f, baseCenter.y)
-        lineTo(baseCenter.x, baseCenter.y + s * 0.25f)
-        close()
-    }
-    drawPath(leftFace, Color(0xFF92400E).copy(alpha = 0.72f))
-    drawPath(rightFace, Color(0xFF451A03).copy(alpha = 0.78f))
-    val snowCap = Path().apply {
-        moveTo(baseCenter.x, baseCenter.y - s * 1.15f)
-        lineTo(baseCenter.x - s * 0.38f, baseCenter.y - s * 0.72f)
-        lineTo(baseCenter.x, baseCenter.y - s * 0.62f)
-        lineTo(baseCenter.x + s * 0.38f, baseCenter.y - s * 0.72f)
-        close()
-    }
-    drawPath(snowCap, FrostWhite.copy(alpha = 0.85f))
-}
-
-private fun DrawScope.drawSnowPalmTree(base: Offset, s: Float, swayX: Float = 0f) {
-    val crown = Offset(base.x + s * 0.12f + swayX, base.y - s * 1.15f)
-    drawLine(Color(0xFF78350F), base, crown, strokeWidth = s * 0.22f)
-    val frondOffsets = listOf(
-        Offset(-s * 0.75f + swayX * 0.4f, -s * 0.15f),
-        Offset(s * 0.75f + swayX * 0.4f, -s * 0.15f),
-        Offset(-s * 0.55f + swayX * 0.3f, -s * 0.55f),
-        Offset(s * 0.55f + swayX * 0.3f, -s * 0.55f)
-    )
-    frondOffsets.forEach { d ->
-        drawLine(Color(0xFF0F766E), crown, crown + d, strokeWidth = s * 0.20f, cap = StrokeCap.Round)
-        drawLine(FrostWhite.copy(alpha = 0.78f), crown, crown + d * 0.85f, strokeWidth = s * 0.08f, cap = StrokeCap.Round)
-    }
-}
-
-@Composable
-private fun WorldBeastVectorBadge(type: WorldNodeType, modifier: Modifier = Modifier) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val fur = when (type) {
-            WorldNodeType.YETI_BOSS -> Color(0xFFDDD6FE)
-            WorldNodeType.FROST_BEAST -> Color(0xFF94A3B8)
-            else -> FrostWhite
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .clip(RoundedCornerShape(9.dp))
+                .background(SlateAbyss.copy(alpha = 0.92f))
+                .border(
+                    width = if (isHomeCitadel || archetype == CitadelArchetype.CIVILIZATION) 1.6.dp else 1.dp,
+                    color = accent.copy(alpha = 0.90f),
+                    shape = RoundedCornerShape(9.dp)
+                )
+                .padding(horizontal = 6.dp, vertical = 3.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(3.dp)
+            ) {
+                if (tag.isNotBlank()) {
+                    Text(
+                        text = "[$tag]",
+                        fontSize = 8.sp,
+                        color = accent,
+                        fontWeight = FontWeight.Bold
+                    )
+                }
+                Text(
+                    text = title,
+                    fontSize = 9.sp,
+                    color = FrostWhite,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+            }
+            Text(
+                text = "⚔ ${formatCompact(power)}",
+                fontSize = 8.sp,
+                color = IceGlow,
+                maxLines = 1
+            )
         }
-        val eye = if (type == WorldNodeType.YETI_BOSS) MythicPurple else CrimsonAlert
-        drawCircle(fur, radius = w * 0.38f, center = Offset(w * 0.50f, h * 0.55f))
-        drawCircle(fur, radius = w * 0.14f, center = Offset(w * 0.24f, h * 0.26f))
-        drawCircle(fur, radius = w * 0.14f, center = Offset(w * 0.76f, h * 0.26f))
-        drawCircle(eye, radius = w * 0.07f, center = Offset(w * 0.38f, h * 0.50f))
-        drawCircle(eye, radius = w * 0.07f, center = Offset(w * 0.62f, h * 0.50f))
     }
 }
 
@@ -787,10 +1510,10 @@ private fun WorldNodeDialog(
     val rewardText = when (node.type) {
         WorldNodeType.POLAR_BEAR -> "+${140 * node.level} ${str.meat}, +${80 * node.level} XP, 🔑"
         WorldNodeType.FROST_BEAST -> "+${180 * node.level} ${str.meat}, +${120 * node.level} ${str.coal}, 🔑"
-        WorldNodeType.YETI_BOSS -> "+360 ${str.meat}, +240 ${str.iron}, +420 XP, 2x 🔑"
+        WorldNodeType.YETI_BOSS -> "+${420 * node.level} ${str.meat}, +${260 * node.level} ${str.iron}, +${420 * node.level} XP, ${1 + node.level / 4}x 🔑"
         WorldNodeType.COAL_VEIN -> "+${220 * node.level} ${str.coal}"
         WorldNodeType.ANCIENT_TIMBER -> "+${240 * node.level} ${str.wood}"
-        WorldNodeType.IRON_DEPOSIT -> "+${180 * node.level} ${str.iron}"
+        WorldNodeType.IRON_DEPOSIT -> "+${190 * node.level} ${str.iron}"
     }
 
     AlertDialog(

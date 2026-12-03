@@ -37,14 +37,17 @@ import com.example.model.LeaderboardCategory
 import com.example.model.LeaderboardEntry
 import com.example.model.UiState
 import com.example.ui.art.HeroPortraitArt
+import com.example.ui.screens.InlineSignInRewardPrompt
 import com.example.ui.theme.*
 
 @Composable
 fun LeaderboardModal(
     leaderboardState: UiState<List<LeaderboardEntry>>,
-    currentUserId: String,
+    currentUserId: String?,
+    isSignedIn: Boolean,
     currentChiefName: String,
     onUpdateChiefName: (String) -> Unit,
+    onOpenSignIn: () -> Unit,
     onDismiss: () -> Unit
 ) {
     val str = LocalAppStrings.current
@@ -162,7 +165,21 @@ fun LeaderboardModal(
 
                 HorizontalDivider(color = SlateBorder)
 
-                when (leaderboardState) {
+                if (!isSignedIn) {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(16.dp)
+                    ) {
+                        InlineSignInRewardPrompt(
+                            onOpenSignIn = {
+                                onDismiss()
+                                onOpenSignIn()
+                            }
+                        )
+                    }
+                } else {
+                    when (leaderboardState) {
                     is UiState.Loading -> {
                         Box(
                             modifier = Modifier
@@ -361,6 +378,7 @@ fun LeaderboardModal(
                             }
                         }
                     }
+                }
                 }
             }
         }

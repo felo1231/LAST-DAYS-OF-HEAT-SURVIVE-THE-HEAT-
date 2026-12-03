@@ -50,7 +50,18 @@ data class DailyQuestDef(
     val progress: (GameState) -> Pair<Int, Int>
 )
 
+data class SignInRewardPack(
+    val gems: Int = 500,
+    val goldKeys: Int = 3,
+    val speedupsMin: Int = 30,
+    val heroXp: Int = 1000,
+    val coal: Int = 500
+)
+
 object GameCatalog {
+
+    const val SIGN_IN_REWARD_MISSION_KEY = "__google_signin_bonus__"
+    val signInRewardPack = SignInRewardPack()
 
     val techMetas = listOf(
         TechMeta(TechId.EFFICIENT_MINING, TechBranch.ECONOMY),
@@ -110,7 +121,8 @@ object GameCatalog {
             explorationStage = 1,
             worldNodes = generateWorldNodes(),
             blizzard = BlizzardState(isActive = false, countdownSec = 95),
-            quests = QuestState(chapter = 1)
+            quests = QuestState(chapter = 1),
+            mailInbox = initialMailInbox()
         )
     }
 
@@ -328,61 +340,287 @@ object GameCatalog {
         )
     )
 
+    // Shared Realm War Landmarks (NO fake player castles — real players come live from Firestore world_citadels)
     val npcCitadels: List<NpcCitadelInfo> = listOf(
+        // Heart of Kemet (X:1000 Y:1000) — قلعة الحضارة
         NpcCitadelInfo(
-            id = "npc_kmt",
-            nameEn = "Memphis Bastion", nameAr = "حصن منف الملكي",
-            allianceTag = "KMT",
-            furnaceLevel = 4, power = 3200,
-            posX = 0.24f, posY = 0.36f,
+            id = "civ_citadel",
+            nameEn = "Civilization Citadel", nameAr = "قلعة الحضارة",
+            allianceTag = "KEMET",
+            furnaceLevel = 10, power = 18500,
+            posX = 0.50f, posY = 0.50f,
             bannerColorHex = 0xFFF6C453,
-            rewardCoal = 220, rewardWood = 260, rewardMeat = 180, rewardXp = 180
+            rewardCoal = 1200, rewardWood = 1200, rewardMeat = 1000, rewardXp = 1500,
+            avatarHeroId = null,
+            archetype = CitadelArchetype.CIVILIZATION
+        ),
+        // 4 Solar Defense Cannons guarding Civilization Citadel
+        NpcCitadelInfo(
+            id = "cannon_north",
+            nameEn = "North Horus Cannon", nameAr = "مدفع حورس الشمالي",
+            allianceTag = "DEF",
+            furnaceLevel = 8, power = 9200,
+            posX = 0.50f, posY = 0.42f,
+            bannerColorHex = 0xFFE88D2A,
+            rewardCoal = 480, rewardWood = 440, rewardMeat = 360, rewardXp = 520,
+            archetype = CitadelArchetype.CANNON
         ),
         NpcCitadelInfo(
-            id = "npc_anb",
-            nameEn = "Anubis Watch", nameAr = "معقل أنوبيس",
-            allianceTag = "ANB",
-            furnaceLevel = 5, power = 5400,
-            posX = 0.77f, posY = 0.34f,
+            id = "cannon_east",
+            nameEn = "East Solar Cannon", nameAr = "مدفع الشمس الشرقي",
+            allianceTag = "DEF",
+            furnaceLevel = 8, power = 9200,
+            posX = 0.58f, posY = 0.50f,
+            bannerColorHex = 0xFFE88D2A,
+            rewardCoal = 480, rewardWood = 440, rewardMeat = 360, rewardXp = 520,
+            archetype = CitadelArchetype.CANNON
+        ),
+        NpcCitadelInfo(
+            id = "cannon_south",
+            nameEn = "South Anubis Cannon", nameAr = "مدفع أنوبيس الجنوبي",
+            allianceTag = "DEF",
+            furnaceLevel = 8, power = 9200,
+            posX = 0.50f, posY = 0.58f,
+            bannerColorHex = 0xFFE88D2A,
+            rewardCoal = 480, rewardWood = 440, rewardMeat = 360, rewardXp = 520,
+            archetype = CitadelArchetype.CANNON
+        ),
+        NpcCitadelInfo(
+            id = "cannon_west",
+            nameEn = "West Nile Cannon", nameAr = "مدفع النيل الغربي",
+            allianceTag = "DEF",
+            furnaceLevel = 8, power = 9200,
+            posX = 0.42f, posY = 0.50f,
+            bannerColorHex = 0xFFE88D2A,
+            rewardCoal = 480, rewardWood = 440, rewardMeat = 360, rewardXp = 520,
+            archetype = CitadelArchetype.CANNON
+        ),
+        // 4 Frontier Alliance Fortresses (الحصون المحصنة) cleanly on land in the Mid Belt
+        NpcCitadelInfo(
+            id = "fort_delta",
+            nameEn = "Delta Fortress", nameAr = "حصن الدلتا المحصن",
+            allianceTag = "DLT",
+            furnaceLevel = 6, power = 6400,
+            posX = 0.39f, posY = 0.25f,
+            bannerColorHex = 0xFF4CC9F0,
+            rewardCoal = 360, rewardWood = 390, rewardMeat = 320, rewardXp = 380,
+            archetype = CitadelArchetype.FORTRESS
+        ),
+        NpcCitadelInfo(
+            id = "fort_thebes",
+            nameEn = "Thebes Iron Fortress", nameAr = "حصن طيبة الحديدي",
+            allianceTag = "THB",
+            furnaceLevel = 7, power = 7600,
+            posX = 0.75f, posY = 0.33f,
             bannerColorHex = 0xFFC084FC,
-            rewardCoal = 320, rewardWood = 340, rewardMeat = 260, rewardXp = 260
+            rewardCoal = 420, rewardWood = 410, rewardMeat = 340, rewardXp = 420,
+            archetype = CitadelArchetype.FORTRESS
         ),
         NpcCitadelInfo(
-            id = "npc_sob",
-            nameEn = "Sobek Citadel", nameAr = "قلعة سوبك النيلية",
-            allianceTag = "SOB",
-            furnaceLevel = 3, power = 2400,
-            posX = 0.28f, posY = 0.76f,
+            id = "fort_aswan",
+            nameEn = "Aswan Granite Fort", nameAr = "حصن أسوان العظيم",
+            allianceTag = "ASW",
+            furnaceLevel = 6, power = 6100,
+            posX = 0.69f, posY = 0.73f,
             bannerColorHex = 0xFF2EC4B6,
-            rewardCoal = 180, rewardWood = 210, rewardMeat = 220, rewardXp = 150
+            rewardCoal = 350, rewardWood = 370, rewardMeat = 310, rewardXp = 360,
+            archetype = CitadelArchetype.FORTRESS
+        ),
+        NpcCitadelInfo(
+            id = "fort_siwa",
+            nameEn = "Siwa Oasis Fortress", nameAr = "حصن سيوة المتجمد",
+            allianceTag = "SIW",
+            furnaceLevel = 5, power = 5200,
+            posX = 0.31f, posY = 0.64f,
+            bannerColorHex = 0xFFF5A642,
+            rewardCoal = 310, rewardWood = 330, rewardMeat = 280, rewardXp = 300,
+            archetype = CitadelArchetype.FORTRESS
         )
     )
 
     fun citadelCoordsFor(userId: String): Pair<Float, Float> {
-        val slots = listOf(
-            0.73f to 0.62f,
-            0.16f to 0.50f,
-            0.84f to 0.48f,
-            0.38f to 0.24f,
-            0.64f to 0.26f,
-            0.39f to 0.80f,
-            0.66f to 0.78f,
-            0.16f to 0.16f
-        )
-        val idx = (userId.hashCode().let { if (it == Int.MIN_VALUE) 0 else kotlin.math.abs(it) }) % slots.size
-        return slots[idx]
+        val rawHash = userId.hashCode().let { if (it == Int.MIN_VALUE) 17 else kotlin.math.abs(it) }
+        val angle = (rawHash % 3600) * (2.0 * Math.PI / 3600.0)
+        // Place real players in the Mid/Outer fertile bands (0.23..0.41 away from Civilization Citadel)
+        val radius = 0.23 + ((rawHash / 3600) % 180) / 1000.0
+        var x = (0.50 + kotlin.math.cos(angle) * radius).toFloat().coerceIn(0.09f, 0.91f)
+        val y = (0.50 + kotlin.math.sin(angle) * radius).toFloat().coerceIn(0.11f, 0.89f)
+        // Keep castles cleanly on the eastern or western dry banks, away from the Nile channel (~0.17..0.24)
+        if (x in 0.16f..0.25f) {
+            x = if (x < 0.205f) 0.12f else 0.29f
+        }
+        return x to y
     }
 
+    const val BIWEEKLY_CYCLE_MS: Long = 14L * 24L * 3600L * 1000L
+    const val WEEKLY_CYCLE_MS: Long = 7L * 24L * 3600L * 1000L
+
+    fun currentBiweeklyCycleIndex(nowMs: Long = System.currentTimeMillis()): Long =
+        (nowMs / BIWEEKLY_CYCLE_MS).coerceAtLeast(1L)
+
+    fun biweeklyPhaseRemainingSec(nowMs: Long = System.currentTimeMillis()): Long {
+        val elapsed = nowMs % BIWEEKLY_CYCLE_MS
+        return ((BIWEEKLY_CYCLE_MS - elapsed) / 1000L).coerceAtLeast(0L)
+    }
+
+    fun weeklyFortressRemainingSec(nowMs: Long = System.currentTimeMillis()): Long {
+        val elapsed = nowMs % WEEKLY_CYCLE_MS
+        return ((WEEKLY_CYCLE_MS - elapsed) / 1000L).coerceAtLeast(0L)
+    }
+
+    /**
+     * 0 = Preparation Phase (Days 1-10), 1 = Battle Active (Days 11-12), 2 = Occupation Shield (Days 13-14)
+     */
+    fun currentCivBattlePhase(nowMs: Long = System.currentTimeMillis()): Int {
+        val dayInCycle = ((nowMs % BIWEEKLY_CYCLE_MS) / (24L * 3600L * 1000L)).toInt()
+        return when {
+            dayInCycle < 10 -> 0
+            dayInCycle < 12 -> 1
+            else -> 2
+        }
+    }
+
+    fun computeWorldEventPoints(state: GameState): Int {
+        return state.quests.huntsCompleted * 150 +
+            state.quests.battlesWon * 100 +
+            state.quests.upgradesCompleted * 35 +
+            state.marches.size * 60
+    }
+
+    fun worldNodePowerReq(type: WorldNodeType, level: Int): Int = when (type) {
+        WorldNodeType.POLAR_BEAR -> {
+            val lv = level.coerceIn(1, 40)
+            (280 + lv * 190 + (lv * lv * 18))
+        }
+        WorldNodeType.FROST_BEAST -> {
+            val lv = level.coerceIn(1, 40)
+            (420 + lv * 240 + (lv * lv * 24))
+        }
+        WorldNodeType.YETI_BOSS -> {
+            val lv = level.coerceIn(1, 15)
+            (2400 + lv * 1850 + (lv * lv * 190))
+        }
+        WorldNodeType.COAL_VEIN -> 160 + level.coerceIn(1, 8) * 140
+        WorldNodeType.ANCIENT_TIMBER -> 160 + level.coerceIn(1, 8) * 140
+        WorldNodeType.IRON_DEPOSIT -> 220 + level.coerceIn(1, 8) * 170
+    }
+
+    fun worldNodeResourceYield(type: WorldNodeType, level: Int): Int {
+        val lv = level.coerceIn(1, 40)
+        return when (type) {
+            WorldNodeType.COAL_VEIN -> 220 * lv.coerceAtMost(8)
+            WorldNodeType.ANCIENT_TIMBER -> 240 * lv.coerceAtMost(8)
+            WorldNodeType.IRON_DEPOSIT -> 190 * lv.coerceAtMost(8)
+            WorldNodeType.POLAR_BEAR -> 150 * lv
+            WorldNodeType.FROST_BEAST -> 195 * lv
+            WorldNodeType.YETI_BOSS -> 420 * lv.coerceAtMost(15)
+        }
+    }
+
+    fun createScannedWorldNode(type: WorldNodeType, rawLevel: Int): WorldNode {
+        val clampedLevel = when (type) {
+            WorldNodeType.POLAR_BEAR, WorldNodeType.FROST_BEAST -> rawLevel.coerceIn(1, 40)
+            WorldNodeType.YETI_BOSS -> rawLevel.coerceIn(1, 15)
+            WorldNodeType.COAL_VEIN, WorldNodeType.ANCIENT_TIMBER, WorldNodeType.IRON_DEPOSIT -> rawLevel.coerceIn(1, 8)
+        }
+        val radius = when {
+            type == WorldNodeType.YETI_BOSS -> 0.14f + (clampedLevel / 15f) * 0.16f
+            type == WorldNodeType.POLAR_BEAR || type == WorldNodeType.FROST_BEAST -> {
+                if (clampedLevel >= 28) 0.14f else if (clampedLevel >= 14) 0.27f else 0.38f
+            }
+            else -> if (clampedLevel >= 7) 0.15f else if (clampedLevel >= 4) 0.28f else 0.39f
+        }
+        val seed = (type.ordinal * 97 + clampedLevel * 53 + (System.currentTimeMillis() % 360).toInt())
+        val angle = (seed % 360) * (Math.PI / 180.0)
+        var px = (0.50 + kotlin.math.cos(angle) * radius).toFloat().coerceIn(0.10f, 0.90f)
+        val py = (0.50 + kotlin.math.sin(angle) * radius).toFloat().coerceIn(0.12f, 0.88f)
+        if (px in 0.16f..0.25f) px = if (px < 0.205f) 0.11f else 0.29f
+        return WorldNode(
+            id = "scan_${type.name.lowercase()}_${clampedLevel}_${System.currentTimeMillis() % 10000}",
+            type = type,
+            level = clampedLevel,
+            posX = px,
+            posY = py,
+            powerReq = worldNodePowerReq(type, clampedLevel),
+            remainingAmount = worldNodeResourceYield(type, clampedLevel)
+        )
+    }
+
+    // Strictly <= 28 nodes (within firestore.rules 30-node limit) covering Mines Lv.1-8, Beasts Lv.1-40, Giant Bosses Lv.1-15
     fun generateWorldNodes(): List<WorldNode> = listOf(
-        WorldNode("wn_bear_1", WorldNodeType.POLAR_BEAR, 1, 0.22f, 0.22f, 450, 1),
-        WorldNode("wn_bear_2", WorldNodeType.POLAR_BEAR, 3, 0.79f, 0.20f, 950, 1),
-        WorldNode("wn_beast_1", WorldNodeType.FROST_BEAST, 5, 0.17f, 0.66f, 1650, 1),
-        WorldNode("wn_beast_2", WorldNodeType.FROST_BEAST, 7, 0.81f, 0.72f, 2600, 1),
-        WorldNode("wn_yeti", WorldNodeType.YETI_BOSS, 10, 0.50f, 0.15f, 4200, 1),
-        WorldNode("wn_coal", WorldNodeType.COAL_VEIN, 2, 0.34f, 0.50f, 200, 320),
-        WorldNode("wn_wood", WorldNodeType.ANCIENT_TIMBER, 2, 0.69f, 0.48f, 200, 360),
-        WorldNode("wn_iron", WorldNodeType.IRON_DEPOSIT, 4, 0.50f, 0.82f, 400, 220)
+        // Outer Rim: Mines Lv.1-3, Wild Beasts Lv.1-12, Giant Boss Lv.1-3
+        WorldNode("wn_bear_1", WorldNodeType.POLAR_BEAR, 1, 0.11f, 0.78f, worldNodePowerReq(WorldNodeType.POLAR_BEAR, 1), 1),
+        WorldNode("wn_bear_6", WorldNodeType.POLAR_BEAR, 6, 0.12f, 0.25f, worldNodePowerReq(WorldNodeType.POLAR_BEAR, 6), 1),
+        WorldNode("wn_bear_12", WorldNodeType.FROST_BEAST, 12, 0.87f, 0.24f, worldNodePowerReq(WorldNodeType.FROST_BEAST, 12), 1),
+        WorldNode("wn_boss_1", WorldNodeType.YETI_BOSS, 1, 0.12f, 0.44f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 1), 1),
+        WorldNode("wn_boss_3", WorldNodeType.YETI_BOSS, 3, 0.88f, 0.63f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 3), 1),
+        WorldNode("wn_coal_1", WorldNodeType.COAL_VEIN, 1, 0.34f, 0.84f, worldNodePowerReq(WorldNodeType.COAL_VEIN, 1), 220),
+        WorldNode("wn_wood_1", WorldNodeType.ANCIENT_TIMBER, 1, 0.11f, 0.58f, worldNodePowerReq(WorldNodeType.ANCIENT_TIMBER, 1), 240),
+        WorldNode("wn_iron_2", WorldNodeType.IRON_DEPOSIT, 2, 0.87f, 0.79f, worldNodePowerReq(WorldNodeType.IRON_DEPOSIT, 2), 380),
+        WorldNode("wn_coal_3", WorldNodeType.COAL_VEIN, 3, 0.82f, 0.14f, worldNodePowerReq(WorldNodeType.COAL_VEIN, 3), 660),
+
+        // Mid Fortress Belt: Mines Lv.4-6, Beasts Lv.16-28, Giant Bosses Lv.6-9
+        WorldNode("wn_beast_16", WorldNodeType.POLAR_BEAR, 16, 0.34f, 0.54f, worldNodePowerReq(WorldNodeType.POLAR_BEAR, 16), 1),
+        WorldNode("wn_beast_22", WorldNodeType.FROST_BEAST, 22, 0.69f, 0.41f, worldNodePowerReq(WorldNodeType.FROST_BEAST, 22), 1),
+        WorldNode("wn_beast_28", WorldNodeType.FROST_BEAST, 28, 0.62f, 0.68f, worldNodePowerReq(WorldNodeType.FROST_BEAST, 28), 1),
+        WorldNode("wn_boss_6", WorldNodeType.YETI_BOSS, 6, 0.33f, 0.35f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 6), 1),
+        WorldNode("wn_boss_9", WorldNodeType.YETI_BOSS, 9, 0.74f, 0.54f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 9), 1),
+        WorldNode("wn_wood_4", WorldNodeType.ANCIENT_TIMBER, 4, 0.64f, 0.25f, worldNodePowerReq(WorldNodeType.ANCIENT_TIMBER, 4), 960),
+        WorldNode("wn_coal_5", WorldNodeType.COAL_VEIN, 5, 0.45f, 0.74f, worldNodePowerReq(WorldNodeType.COAL_VEIN, 5), 1100),
+        WorldNode("wn_iron_5", WorldNodeType.IRON_DEPOSIT, 5, 0.78f, 0.58f, worldNodePowerReq(WorldNodeType.IRON_DEPOSIT, 5), 950),
+        WorldNode("wn_wood_6", WorldNodeType.ANCIENT_TIMBER, 6, 0.28f, 0.45f, worldNodePowerReq(WorldNodeType.ANCIENT_TIMBER, 6), 1440),
+        WorldNode("wn_iron_6", WorldNodeType.IRON_DEPOSIT, 6, 0.53f, 0.22f, worldNodePowerReq(WorldNodeType.IRON_DEPOSIT, 6), 1140),
+
+        // Inner Sunfire Core around Civilization Citadel: Elite Mines Lv.7-8, Beasts Lv.32-40, Giant Bosses Lv.12-15
+        WorldNode("wn_beast_34", WorldNodeType.POLAR_BEAR, 34, 0.40f, 0.42f, worldNodePowerReq(WorldNodeType.POLAR_BEAR, 34), 1),
+        WorldNode("wn_beast_38", WorldNodeType.FROST_BEAST, 38, 0.61f, 0.42f, worldNodePowerReq(WorldNodeType.FROST_BEAST, 38), 1),
+        WorldNode("wn_beast_40", WorldNodeType.FROST_BEAST, 40, 0.50f, 0.66f, worldNodePowerReq(WorldNodeType.FROST_BEAST, 40), 1),
+        WorldNode("wn_boss_12", WorldNodeType.YETI_BOSS, 12, 0.65f, 0.53f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 12), 1),
+        WorldNode("wn_boss_15", WorldNodeType.YETI_BOSS, 15, 0.50f, 0.34f, worldNodePowerReq(WorldNodeType.YETI_BOSS, 15), 1),
+        WorldNode("wn_coal_7", WorldNodeType.COAL_VEIN, 7, 0.58f, 0.39f, worldNodePowerReq(WorldNodeType.COAL_VEIN, 7), 1540),
+        WorldNode("wn_iron_7", WorldNodeType.IRON_DEPOSIT, 7, 0.41f, 0.60f, worldNodePowerReq(WorldNodeType.IRON_DEPOSIT, 7), 1330),
+        WorldNode("wn_wood_8", WorldNodeType.ANCIENT_TIMBER, 8, 0.38f, 0.51f, worldNodePowerReq(WorldNodeType.ANCIENT_TIMBER, 8), 1920),
+        WorldNode("wn_iron_8", WorldNodeType.IRON_DEPOSIT, 8, 0.57f, 0.59f, worldNodePowerReq(WorldNodeType.IRON_DEPOSIT, 8), 1520)
     )
+
+    fun initialMailInbox(): List<MailMessage> {
+        val now = System.currentTimeMillis()
+        return listOf(
+            MailMessage(
+                id = "sys_welcome_kemet",
+                category = MailCategory.SYSTEM,
+                titleEn = "Royal Solar Decree: Welcome to Kemet",
+                titleAr = "مرسوم القصر الملكي: مرحباً بك في كيميت",
+                bodyEn = "Commander! Claim your royal supply chest and defend the frozen Nile realm against Lv.40 Beasts and Lv.15 Giant Bosses.",
+                bodyAr = "أيها القائد! استلم إمدادات البداية الملكية وقُد جيشك لصيد الوحوش حتى مستوى 40 والزعماء العمالقة حتى مستوى 15.",
+                detailLinesEn = listOf(
+                    "• Bi-Weekly Battle for Civilization Citadel (X:1000 Y:1000) active on schedule",
+                    "• Use the World Radar Search to track any Beast, Giant Boss, or Resource Mine"
+                ),
+                detailLinesAr = listOf(
+                    "• حدث قلعة الحضارة والمدافع الأربعة يتجدد كل أسبوعين",
+                    "• استخدم رادار البحث على الخريطة لرصد أي وحش أو زعيم عملاق أو منجم"
+                ),
+                rewardGems = 150,
+                rewardCoal = 300,
+                rewardWood = 300,
+                rewardSilverKeys = 1,
+                claimed = false,
+                read = false,
+                timestampMs = now - 120_000L
+            ),
+            MailMessage(
+                id = "msg_scout_briefing",
+                category = MailCategory.MESSAGES,
+                titleEn = "Horus Scouts: Frontier Intelligence",
+                titleAr = "رسالة كشافة حورس: خريطة العالم 2000×2000",
+                bodyEn = "Rival player citadels appear live on the map when signed in. Every march generates a live clash view and saves a full Battle Report here.",
+                bodyAr = "تظهر قلاع اللاعبين الحقيقيين على الخريطة فور تسجيل الدخول، ومع كل مسيرة يظهر عرض حي للمعركة ويُحفظ تقريرها الكامل هنا.",
+                read = false,
+                timestampMs = now - 60_000L
+            )
+        )
+    }
 
     fun furnaceUpgradeCost(currentLevel: Int): ResourceCost {
         val mult = 1.55.pow(currentLevel - 1)

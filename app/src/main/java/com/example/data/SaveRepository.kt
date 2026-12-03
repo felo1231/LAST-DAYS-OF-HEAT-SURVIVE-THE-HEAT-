@@ -15,6 +15,8 @@ class SaveRepository(context: Context, userId: String? = null) {
         "frosthold_save_${userId}_v1.json"
     }
     private val saveFile = File(context.applicationContext.filesDir, fileName)
+    private val guestFile = File(context.applicationContext.filesDir, "frosthold_save_v1.json")
+    private val isAuthenticatedRepo = !userId.isNullOrBlank()
 
     companion object {
         private val moshi: Moshi by lazy {
@@ -26,6 +28,22 @@ class SaveRepository(context: Context, userId: String? = null) {
     }
 
     fun hasLocalSave(): Boolean = saveFile.exists()
+
+    fun loadGuestSaveIfPresent(): GameState? {
+        if (!isAuthenticatedRepo || !guestFile.exists()) return null
+        return runCatching {
+            val raw = guestFile.readText()
+            val parsed = adapter.fromJson(raw) ?: return@runCatching null
+            parsed.copy(heroes = GameCatalog.normalizeHeroesForRoyalNames(parsed.heroes))
+        }.getOrNull()
+    }
+
+    fun clearGuestSave() {
+        if (!isAuthenticatedRepo) return
+        runCatching {
+            if (guestFile.exists()) guestFile.delete()
+        }
+    }
 
     fun load(): GameState {
         if (!saveFile.exists()) return GameCatalog.initialState()

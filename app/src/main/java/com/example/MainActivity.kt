@@ -48,7 +48,8 @@ import com.example.localization.LocalAppStrings
 import com.example.model.AppLang
 import com.example.model.MainTab
 import com.example.ui.components.*
-import com.example.ui.screens.AuthScreen
+import com.example.ui.screens.OptionalSignInModal
+import com.example.ui.screens.SignInRewardsClaimedDialog
 import com.example.ui.screens.BackpackScreen
 import com.example.ui.screens.ChapterProgressAndQuestsModal
 import com.example.ui.screens.HeroesScreen
@@ -58,6 +59,7 @@ import com.example.ui.theme.*
 import com.example.viewmodel.GameViewModel
 import com.google.firebase.auth.FirebaseAuth
 import com.google.firebase.firestore.FirebaseFirestore
+import kotlinx.coroutines.CoroutineScope
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -75,33 +77,33 @@ class MainActivity : ComponentActivity() {
 private fun AppContent(auth: FirebaseAuth = remember { FirebaseAuth.getInstance() }) {
     val appScope = rememberCoroutineScope()
     val currentUser by auth.authStateFlow().collectAsStateWithLifecycle(initialValue = auth.currentUser)
-    val user = currentUser
+    val uid = currentUser?.uid
+    val hostKey = uid ?: "guest_local"
+    val displayName = currentUser?.displayName?.takeIf { it.isNotBlank() } ?: "Pharaoh Chief"
 
-    if (user == null) {
-        AuthScreen(onAuthSuccess = {}, authScope = appScope)
-    } else {
-        val uid = user.uid
-        val displayName = user.displayName?.takeIf { it.isNotBlank() } ?: "Pharaoh Chief"
-        key(uid) {
-            AuthenticatedGameHost(
-                currentUserId = uid,
-                initialDisplayName = displayName
-            )
-        }
+    key(hostKey) {
+        GameHost(
+            currentUserId = uid,
+            userEmail = currentUser?.email,
+            initialDisplayName = displayName,
+            appScope = appScope
+        )
     }
 }
 
 @Composable
-private fun AuthenticatedGameHost(
-    currentUserId: String,
-    initialDisplayName: String
+private fun GameHost(
+    currentUserId: String?,
+    userEmail: String?,
+    initialDisplayName: String,
+    appScope: CoroutineScope
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val credentialManager = remember(context) { CredentialManager.create(context) }
 
     val viewModel: GameViewModel = viewModel(
-        key = currentUserId,
+        key = currentUserId ?: "guest_local",
         factory = viewModelFactory {
             initializer {
                 val app = checkNotNull(this[APPLICATION_KEY]) {
@@ -175,13 +177,15 @@ private fun AuthenticatedGameHost(
                     TopHudBar(
                         state = gameState,
                         syncStatus = uiState.syncStatus,
+                        isSignedIn = viewModel.isSignedIn,
                         activeFlyEvents = uiState.resourceFlyEvents,
                         onToggleLang = viewModel::toggleLanguage,
                         onToggleSound = viewModel::toggleSound,
                         onOpenProfile = { viewModel.setProfileModal(true) },
                         onOpenShop = { viewModel.setShopModal(true) },
                         onOpenLeaderboard = { viewModel.setLeaderboardModal(true) },
-                        onOpenSettings = { viewModel.setSettingsModal(true) }
+                        onOpenSettings = { viewModel.setSettingsModal(true) },
+                        onOpenSignIn = { viewModel.setSignInModal(true) }
                     )
                 },
                 bottomBar = {
@@ -191,6 +195,7 @@ private fun AuthenticatedGameHost(
                                 worldMessages = worldChat,
                                 allianceMessages = allianceChat,
                                 allianceTag = gameState.allianceTag,
+                                isSignedIn = viewModel.isSignedIn,
                                 onOpenChat = { tab -> viewModel.setChatModal(true, tab) }
                             )
                             FrostholdStylizedDock(
@@ -235,10 +240,16 @@ private fun AuthenticatedGameHost(
                                     worldCitadels = worldCitadels,
                                     alliances = alliances,
                                     selectedNodeId = uiState.selectedWorldNodeId,
+                                    activeMiniBattle = uiState.activeMiniBattle,
                                     onSelectNode = viewModel::selectWorldNode,
                                     onDispatchMarch = viewModel::dispatchMarch,
+                                    onScanTarget = viewModel::scanWorldTarget,
+                                    onDismissMiniBattle = viewModel::dismissMiniBattle,
+                                    onOpenMailbox = { viewModel.setMailModal(true) },
                                     onOpenAllianceModal = { viewModel.setAllianceModal(true) },
-                                    onDispatchCitadelExpedition = viewModel::dispatchCitadelExpedition
+                                    onDispatchCitadelExpedition = viewModel::dispatchCitadelExpedition,
+                                    onOpenSignIn = { viewModel.setSignInModal(true) },
+                                    onClaimWorldEventReward = viewModel::claimWorldEventReward
                                 )
                                 MainTab.HEROES -> HeroesScreen(
                                     state = gameState,
@@ -278,6 +289,7 @@ private fun AuthenticatedGameHost(
                                 worldMessages = worldChat,
                                 allianceMessages = allianceChat,
                                 allianceTag = gameState.allianceTag,
+                                isSignedIn = viewModel.isSignedIn,
                                 onOpenChat = { tab -> viewModel.setChatModal(true, tab) }
                             )
                         }
@@ -346,8 +358,10 @@ private fun AuthenticatedGameHost(
                 LeaderboardModal(
                     leaderboardState = leaderboardState,
                     currentUserId = currentUserId,
+                    isSignedIn = viewModel.isSignedIn,
                     currentChiefName = uiState.chiefName,
                     onUpdateChiefName = viewModel::updateChiefName,
+                    onOpenSignIn = { viewModel.setSignInModal(true) },
                     onDismiss = { viewModel.setLeaderboardModal(false) }
                 )
             }
@@ -357,7 +371,9 @@ private fun AuthenticatedGameHost(
                     state = gameState,
                     chiefName = uiState.chiefName,
                     syncStatus = uiState.syncStatus,
+                    isSignedIn = viewModel.isSignedIn,
                     onDismiss = { viewModel.setSettingsModal(false) },
+                    onOpenSignIn = { viewModel.setSignInModal(true) },
                     onSyncCloudNow = { viewModel.syncCloudNow(silent = false) },
                     onSignOut = {
                         viewModel.saveNow(syncCloud = true)
@@ -382,8 +398,11 @@ private fun AuthenticatedGameHost(
                 CommanderProfileModal(
                     state = gameState,
                     chiefName = uiState.chiefName,
+                    isSignedIn = viewModel.isSignedIn,
+                    userEmail = userEmail,
                     onSaveProfile = viewModel::updateCommanderProfile,
                     onOpenAllianceModal = { viewModel.setAllianceModal(true) },
+                    onOpenSignIn = { viewModel.setSignInModal(true) },
                     onDismiss = { viewModel.setProfileModal(false) }
                 )
             }
@@ -392,11 +411,13 @@ private fun AuthenticatedGameHost(
                 WorldAndAllianceChatModal(
                     state = gameState,
                     initialTab = uiState.chatInitialTab,
+                    isSignedIn = viewModel.isSignedIn,
                     worldMessages = worldChat,
                     allianceMessages = allianceChat,
                     onSendWorld = viewModel::sendWorldChat,
                     onSendAlliance = viewModel::sendAllianceChat,
                     onOpenAllianceHub = { viewModel.setAllianceModal(true) },
+                    onOpenSignIn = { viewModel.setSignInModal(true) },
                     onDismiss = { viewModel.setChatModal(false) }
                 )
             }
@@ -404,12 +425,42 @@ private fun AuthenticatedGameHost(
             if (uiState.showAllianceModal) {
                 AllianceHubModal(
                     state = gameState,
+                    isSignedIn = viewModel.isSignedIn,
                     alliances = alliances,
                     onCreateAlliance = viewModel::createAlliance,
                     onJoinAlliance = viewModel::joinAlliance,
                     onLeaveAlliance = viewModel::leaveCurrentAlliance,
                     onOpenAllianceChat = { viewModel.setChatModal(true, 1) },
+                    onOpenSignIn = { viewModel.setSignInModal(true) },
                     onDismiss = { viewModel.setAllianceModal(false) }
+                )
+            }
+
+            if (uiState.showSignInModal) {
+                OptionalSignInModal(
+                    onDismiss = { viewModel.setSignInModal(false) },
+                    onAuthSuccess = {
+                        viewModel.flushLocalSaveSync()
+                        viewModel.setSignInModal(false)
+                    },
+                    authScope = appScope
+                )
+            }
+
+            if (uiState.showSignInRewardDialog) {
+                SignInRewardsClaimedDialog(
+                    onCollect = viewModel::dismissSignInRewardDialog
+                )
+            }
+
+            if (uiState.showMailModal) {
+                MailboxModal(
+                    mails = gameState.mailInbox,
+                    onMarkRead = viewModel::markMailRead,
+                    onClaimReward = viewModel::claimMailReward,
+                    onClaimAll = viewModel::claimAllMailRewards,
+                    onClearRead = viewModel::clearReadMail,
+                    onDismiss = { viewModel.setMailModal(false) }
                 )
             }
 

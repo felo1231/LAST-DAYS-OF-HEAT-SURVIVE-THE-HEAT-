@@ -62,6 +62,7 @@ import kotlin.math.roundToInt
 fun TopHudBar(
     state: GameState,
     syncStatus: CloudSyncStatus = CloudSyncStatus.IDLE,
+    isSignedIn: Boolean = false,
     activeFlyEvents: List<ResourceFlyEvent> = emptyList(),
     onToggleLang: () -> Unit,
     onToggleSound: () -> Unit,
@@ -69,6 +70,7 @@ fun TopHudBar(
     onOpenShop: () -> Unit,
     onOpenLeaderboard: () -> Unit,
     onOpenSettings: () -> Unit,
+    onOpenSignIn: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
@@ -220,11 +222,37 @@ fun TopHudBar(
                 )
             }
 
-            // Right utility buttons (Royal Shop, Leaderboard, AR/EN, Sound, Cloud Settings)
+            // Right utility buttons (Optional Sign-In + Gift, Royal Shop, Leaderboard, AR/EN, Sound, Cloud Settings)
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(3.dp)
             ) {
+                if (!isSignedIn) {
+                    Box(
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(
+                                Brush.horizontalGradient(
+                                    listOf(WarmGold, FurnaceAmber)
+                                )
+                            )
+                            .border(1.2.dp, PapyrusCream.copy(alpha = 0.85f), RoundedCornerShape(12.dp))
+                            .clickable { onOpenSignIn() }
+                            .testTag("hud_sign_in_button")
+                            .padding(horizontal = 7.dp, vertical = 5.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = str.signInOptionalBadge,
+                            fontSize = 10.sp,
+                            fontWeight = FontWeight.ExtraBold,
+                            color = SlateAbyss,
+                            maxLines = 1
+                        )
+                    }
+                }
+
                 IconButton(
                     onClick = onOpenShop,
                     modifier = Modifier
