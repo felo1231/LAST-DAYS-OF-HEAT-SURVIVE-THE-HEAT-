@@ -24,6 +24,8 @@ data class ResourcePack(
 data class FurnaceState(
     val level: Int = 1,
     val overdrive: Boolean = false,
+    val fuelRate: Double = 1.0,
+    val boosterRemainingSec: Int = 0,
     val upgradeRemainingSec: Int = 0,
     val upgradeTotalSec: Int = 0
 )
@@ -221,6 +223,8 @@ data class QuestState(
     val claimedChapterChests: List<Int> = emptyList(),
     val claimedDailyIds: List<String> = emptyList(),
     val claimedMilestonePoints: List<Int> = emptyList(),
+    val dailyWoodGathered: Double = 0.0,
+    val dailyFurnaceUpgrades: Int = 0,
     val upgradesCompleted: Int = 0,
     val techsResearched: Int = 0,
     val gachaPullsCount: Int = 0,
@@ -424,6 +428,15 @@ data class MailMessage(
     val rewardSilverKeys: Int = 0,
     val claimed: Boolean = false,
     val read: Boolean = false,
+    val replayEnemyNameEn: String = "",
+    val replayEnemyNameAr: String = "",
+    val replayHeroIds: List<String> = emptyList(),
+    val replayNodeType: WorldNodeType? = null,
+    val replayNodeLevel: Int = 0,
+    val replayAllyPower: Int = 0,
+    val replayEnemyPower: Int = 0,
+    val replayTroops: Int = 0,
+    val replayInjured: Int = 0,
     val timestampMs: Long = System.currentTimeMillis()
 )
 
