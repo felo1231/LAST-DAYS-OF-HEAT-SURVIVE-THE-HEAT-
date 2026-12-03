@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
@@ -64,6 +65,8 @@ fun CampMapScreen(
     onClaimChapterMission: (String) -> Unit,
     onClaimChapterChest: (Int) -> Unit,
     onOpenQuestsModal: () -> Unit,
+    onOpenAlliance: () -> Unit = {},
+    onOpenEvents: () -> Unit = {},
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
@@ -385,6 +388,45 @@ fun CampMapScreen(
             }
         )
 
+        // End Rail: Whiteout-style quick access sidebar (Events / Union / Missions)
+        val missionsReady = GameCatalog.dailyQuests.any { dq ->
+            !state.quests.claimedDailyIds.contains(dq.id) &&
+                dq.progress(state).let { (c, r) -> c >= r }
+        } || (allChapterDone && !state.quests.claimedChapterChests.contains(state.quests.chapter))
+
+        Column(
+            modifier = Modifier
+                .align(Alignment.CenterEnd)
+                .padding(end = 6.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally
+        ) {
+            CampRailButton(
+                icon = Icons.Default.LocalFireDepartment,
+                label = str.railEvents,
+                accent = FurnaceOrange,
+                showBadge = false,
+                onClick = onOpenEvents,
+                testTag = "rail_events_button"
+            )
+            CampRailButton(
+                icon = Icons.Default.Shield,
+                label = str.railAlliance,
+                accent = NileTurquoise,
+                showBadge = state.allianceTag.isBlank(),
+                onClick = onOpenAlliance,
+                testTag = "rail_alliance_button"
+            )
+            CampRailButton(
+                icon = Icons.AutoMirrored.Filled.Assignment,
+                label = str.railMissions,
+                accent = WarmGold,
+                showBadge = missionsReady,
+                onClick = onOpenQuestsModal,
+                testTag = "rail_missions_button"
+            )
+        }
+
         // Bottom-Start: Authentic Floating Chapter Mission Banner with "Go / اذهب" & "Claim / استلام"
         if (activeMission != null || allChapterDone) {
             Card(
@@ -547,4 +589,67 @@ fun buildingAccent(type: BuildingType): Color = when (type) {
     BuildingType.RESEARCH_LAB -> IceCyan
     BuildingType.BARRACKS -> MythicPurple
     BuildingType.WATCHTOWER -> RareBlue
+}
+
+@Composable
+private fun CampRailButton(
+    icon: ImageVector,
+    label: String,
+    accent: Color,
+    showBadge: Boolean,
+    onClick: () -> Unit,
+    testTag: String
+) {
+    val infinite = rememberInfiniteTransition(label = "railBadge${testTag}")
+    val badgeAlpha by infinite.animateFloat(
+        initialValue = 0.55f,
+        targetValue = 1f,
+        animationSpec = infiniteRepeatable(tween(650), RepeatMode.Reverse),
+        label = "railBadgePulse"
+    )
+
+    Box(contentAlignment = Alignment.TopEnd) {
+        Column(
+            modifier = Modifier
+                .width(52.dp)
+                .shadow(4.dp, RoundedCornerShape(14.dp))
+                .clip(RoundedCornerShape(14.dp))
+                .background(
+                    Brush.verticalGradient(
+                        listOf(Color(0xFF16304F).copy(alpha = 0.96f), Color(0xFF0A1930).copy(alpha = 0.96f))
+                    )
+                )
+                .border(1.3.dp, accent.copy(alpha = 0.75f), RoundedCornerShape(14.dp))
+                .clickable { onClick() }
+                .testTag(testTag)
+                .padding(vertical = 6.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
+            Icon(
+                imageVector = icon,
+                contentDescription = label,
+                tint = accent,
+                modifier = Modifier.size(21.dp)
+            )
+            Text(
+                text = label,
+                fontSize = 9.sp,
+                fontWeight = FontWeight.Bold,
+                color = FrostWhite,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis
+            )
+        }
+        if (showBadge) {
+            Box(
+                modifier = Modifier
+                    .offset(x = (-4).dp, y = (-3).dp)
+                    .size(13.dp)
+                    .clip(CircleShape)
+                    .background(CrimsonAlert.copy(alpha = badgeAlpha))
+                    .border(1.5.dp, FrostWhite, CircleShape)
+            )
+        }
+    }
 }

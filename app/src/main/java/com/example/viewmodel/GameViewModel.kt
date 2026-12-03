@@ -54,6 +54,7 @@ data class UiModalState(
     val showSignInModal: Boolean = false,
     val showSignInRewardDialog: Boolean = false,
     val showMailModal: Boolean = false,
+    val showWorldEventsModal: Boolean = false,
     val selectedWorldNodeId: String? = null,
     val offlineSummary: OfflineGainSummary? = null,
     val lastGachaResult: GachaPullResult? = null,
@@ -2269,6 +2270,10 @@ class GameViewModel(
 
     fun dismissMiniBattle() {
         _uiState.update { it.copy(activeMiniBattle = null) }
+    }
+
+    fun setWorldEventsModal(open: Boolean) {
+        _uiState.update { it.copy(showWorldEventsModal = open) }
     }
 
     fun setMailModal(show: Boolean) {

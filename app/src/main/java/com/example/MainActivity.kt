@@ -232,7 +232,9 @@ private fun GameHost(
                                     onGoToChapterMission = viewModel::goToChapterMission,
                                     onClaimChapterMission = viewModel::claimChapterMission,
                                     onClaimChapterChest = viewModel::claimChapterChest,
-                                    onOpenQuestsModal = { viewModel.setQuestsModal(true) }
+                                    onOpenQuestsModal = { viewModel.setQuestsModal(true) },
+                                    onOpenAlliance = { viewModel.setAllianceModal(true) },
+                                    onOpenEvents = { viewModel.setWorldEventsModal(true) }
                                 )
                                 MainTab.WORLD -> WorldMapScreen(
                                     state = gameState,
@@ -354,6 +356,19 @@ private fun GameHost(
                     onClaimChapterChest = viewModel::claimChapterChest,
                     onClaimDaily = viewModel::claimDailyQuest,
                     onClaimMilestone = viewModel::claimMilestoneChest
+                )
+            }
+
+            if (uiState.showWorldEventsModal) {
+                WorldEventsModal(
+                    state = gameState,
+                    otherCitadels = worldCitadels,
+                    onLocateCoords = { _, _ ->
+                        viewModel.setWorldEventsModal(false)
+                        viewModel.selectTab(MainTab.WORLD)
+                    },
+                    onClaimMilestone = viewModel::claimWorldEventReward,
+                    onDismiss = { viewModel.setWorldEventsModal(false) }
                 )
             }
 
