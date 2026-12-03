@@ -74,10 +74,11 @@ fun FurnaceModal(
                     horizontalArrangement = Arrangement.SpaceBetween,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                        Icon(Icons.Default.Whatshot, contentDescription = null, tint = FurnaceOrange)
-                        Text("${str.furnace} (${str.levelShort}.${state.furnace.level}/10)", style = MaterialTheme.typography.titleMedium, color = FrostWhite)
-                    }
+                    WsSectionHeader(
+                        title = "${str.furnace} (${str.levelShort}.${state.furnace.level}/10)",
+                        leading = "🔥",
+                        modifier = Modifier.weight(1f)
+                    )
                     IconButton(onClick = onDismiss) {
                         Icon(Icons.Default.Close, contentDescription = str.close, tint = MistText)
                     }
@@ -112,27 +113,24 @@ fun FurnaceModal(
                         color = FurnaceAmber,
                         trackColor = SlateAbyss
                     )
-                    Button(
+                    WsCtaButton(
+                        text = "⚡ ${str.speedupBtn} (${state.resources.speedupsMin})",
                         onClick = onSpeedup,
                         enabled = state.resources.speedupsMin > 0,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp),
-                        colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = SlateAbyss)
-                    ) {
-                        Text("⚡ ${str.speedupBtn} (${state.resources.speedupsMin})", fontWeight = FontWeight.Bold)
-                    }
+                        modifier = Modifier.fillMaxWidth()
+                    )
                 } else if (state.furnace.level < 10) {
                     Text(
                         text = "🪵 ${cost.wood}   🔥 ${cost.coal}   ⚙ ${cost.iron}   •   ⏱ ${cost.durationSec}s",
                         style = MaterialTheme.typography.labelMedium,
                         color = IceGlow
                     )
-                    Button(
+                    WsCtaButton(
+                        text = "${str.upgrade} → ${str.levelShort}.${state.furnace.level + 1}",
                         onClick = onUpgrade,
-                        modifier = Modifier.fillMaxWidth().defaultMinSize(minHeight = 48.dp).testTag("upgrade_furnace_button"),
-                        colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = SlateAbyss)
-                    ) {
-                        Text("${str.upgrade} → ${str.levelShort}.${state.furnace.level + 1}", fontWeight = FontWeight.Bold)
-                    }
+                        modifier = Modifier.fillMaxWidth(),
+                        testTag = "upgrade_furnace_button"
+                    )
                 } else {
                     Text("MAX LEVEL 10", color = EmeraldSafe, fontWeight = FontWeight.Bold)
                 }

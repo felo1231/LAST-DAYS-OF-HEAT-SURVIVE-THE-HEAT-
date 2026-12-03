@@ -419,11 +419,22 @@ private fun GlassResourcePill(
                 )
             )
             .border(1.dp, borderColor, RoundedCornerShape(16.dp))
-            .padding(horizontal = 9.dp, vertical = 5.dp),
+            .padding(end = 9.dp, top = 4.dp, bottom = 4.dp, start = 3.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.spacedBy(5.dp)
     ) {
-        ResourceVectorIcon(type = iconType, size = 16.dp)
+        Box(
+            modifier = Modifier
+                .size(22.dp)
+                .clip(CircleShape)
+                .background(
+                    Brush.verticalGradient(listOf(Color(0xFF4A2E0B), Color(0xFF221507)))
+                )
+                .border(1.2.dp, WarmGold.copy(alpha = 0.85f), CircleShape),
+            contentAlignment = Alignment.Center
+        ) {
+            ResourceVectorIcon(type = iconType, size = 14.dp)
+        }
         Text(
             text = formatCompact(amount),
             style = MaterialTheme.typography.labelSmall,

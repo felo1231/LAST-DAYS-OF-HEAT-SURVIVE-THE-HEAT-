@@ -445,27 +445,12 @@ fun SolarObeliskFurnace(
             }
 
             if (onToggleOverdrive != null) {
-                Button(
+                WsCtaButton(
+                    text = if (overdrive) "🔥 ${str.overdrive}: ON (2.25x 🔥)" else "${str.normalPower} → ${str.overdrive}",
                     onClick = onToggleOverdrive,
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .defaultMinSize(minHeight = 48.dp)
-                        .testTag("solar_obelisk_overdrive_button"),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (overdrive) FurnaceOrange else SlateElevated,
-                        contentColor = if (overdrive) SlateAbyss else FrostWhite
-                    )
-                ) {
-                    Icon(
-                        imageVector = if (overdrive) Icons.Default.Whatshot else Icons.Default.LocalFireDepartment,
-                        contentDescription = null
-                    )
-                    Spacer(Modifier.width(8.dp))
-                    Text(
-                        text = if (overdrive) "${str.overdrive}: ON (2.25x 🔥)" else "${str.normalPower} → ${str.overdrive}",
-                        fontWeight = FontWeight.Bold
-                    )
-                }
+                    modifier = Modifier.fillMaxWidth(),
+                    testTag = "solar_obelisk_overdrive_button"
+                )
             }
 
             if (onSetFuelRate != null) {

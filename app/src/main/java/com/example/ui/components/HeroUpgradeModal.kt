@@ -90,13 +90,12 @@ fun HeroUpgradeModal(
                     Row(
                         modifier = Modifier.fillMaxWidth(),
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = str.heroUpgradeTitle,
-                            style = MaterialTheme.typography.titleMedium,
-                            color = WarmGold,
-                            fontWeight = FontWeight.Bold
+                        WsSectionHeader(
+                            title = str.heroUpgradeTitle,
+                            leading = "⚔",
+                            modifier = Modifier.weight(1f)
                         )
                         IconButton(
                             onClick = onDismiss,
@@ -199,22 +198,20 @@ fun HeroUpgradeModal(
                                 modifier = Modifier.fillMaxWidth(),
                                 horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Button(
+                                WsCtaButton(
+                                    text = "${str.heroUpgradeLevelBtn}\n($xpCost ✦)",
                                     onClick = { onLevelUp(1) },
                                     enabled = state.resources.heroXp >= xpCost && hero.level < 120,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("hero_upgrade_x1_btn"),
-                                    colors = ButtonDefaults.buttonColors(containerColor = IceCyan, contentColor = SlateAbyss)
-                                ) {
-                                    Text("${str.heroUpgradeLevelBtn}\n($xpCost ✦)", fontWeight = FontWeight.Bold, fontSize = 12.sp, textAlign = TextAlign.Center, lineHeight = 15.sp)
-                                }
-                                Button(
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "hero_upgrade_x1_btn"
+                                )
+                                WsCtaButton(
+                                    text = str.heroUpgradeFiveBtn,
                                     onClick = { onLevelUp(5) },
                                     enabled = state.resources.heroXp >= xpCost && hero.level < 120,
-                                    modifier = Modifier.weight(1f).defaultMinSize(minHeight = 48.dp).testTag("hero_upgrade_x5_btn"),
-                                    colors = ButtonDefaults.buttonColors(containerColor = WarmGold, contentColor = SlateAbyss)
-                                ) {
-                                    Text(str.heroUpgradeFiveBtn, fontWeight = FontWeight.Bold, fontSize = 12.sp)
-                                }
+                                    modifier = Modifier.weight(1f),
+                                    testTag = "hero_upgrade_x5_btn"
+                                )
                             }
                         }
                     }

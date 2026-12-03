@@ -521,18 +521,19 @@ private fun FrostholdStylizedDock(
                 Box(
                     modifier = Modifier
                         .weight(1f)
+                        .offset(y = if (selected) (-4).dp else 0.dp)
                         .defaultMinSize(minHeight = 56.dp)
-                        .shadow(if (selected) 8.dp else 2.dp, RoundedCornerShape(14.dp))
+                        .shadow(if (selected) 10.dp else 2.dp, RoundedCornerShape(14.dp))
                         .clip(RoundedCornerShape(14.dp))
                         .background(
                             Brush.verticalGradient(
-                                if (selected) listOf(item.accent.copy(alpha = 0.94f), item.accent.copy(alpha = 0.68f))
+                                if (selected) listOf(item.accent.copy(alpha = 0.98f), item.accent.copy(alpha = 0.62f))
                                 else listOf(SlateElevated, SlateSurface)
                             )
                         )
                         .border(
-                            width = if (selected) 1.6.dp else 1.dp,
-                            color = if (selected) FrostWhite.copy(alpha = 0.85f) else SlateBorder,
+                            width = if (selected) 1.8.dp else 1.dp,
+                            color = if (selected) Color(0xFFFFE3AE) else SlateBorder,
                             shape = RoundedCornerShape(14.dp)
                         )
                         .clickable { onSelectTab(item.tab) }
@@ -540,6 +541,16 @@ private fun FrostholdStylizedDock(
                         .padding(vertical = 6.dp, horizontal = 4.dp),
                     contentAlignment = Alignment.Center
                 ) {
+                    if (selected) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(0.7f)
+                                .height(2.dp)
+                                .align(Alignment.TopCenter)
+                                .offset(y = 1.dp)
+                                .background(Color.White.copy(alpha = 0.6f))
+                        )
+                    }
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         verticalArrangement = Arrangement.spacedBy(2.dp)
