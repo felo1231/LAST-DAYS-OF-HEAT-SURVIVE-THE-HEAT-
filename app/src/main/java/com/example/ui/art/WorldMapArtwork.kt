@@ -625,22 +625,72 @@ fun DrawScope.drawLivingNileTerrain(
     val center = Offset(cw * 0.50f, ch * 0.50f)
     val minDim = minOf(cw, ch)
 
-    // 1. Multi-Zone Biome Base Gradient ("تدرج الكثافة": Sunfire Core -> Sandstone Frontier -> Arctic Rim)
+    // 1. Multi-Zone Biome Base Gradient (Frozen Sky -> Snowfield Basin -> Deep Glacier Rim)
     drawRect(
         brush = Brush.radialGradient(
             colorStops = arrayOf(
-                0.00f to Color(0xFF34271D), // Sunfire royal sandstone obsidian
-                0.18f to Color(0xFF282B3B), // Inner Citadel ring transition
-                0.42f to Color(0xFF1B334D), // Mid fertile Nile frontier
-                0.76f to Color(0xFF102540), // Outer frost rim
-                1.00f to Color(0xFF0A182D)  // Deep arctic border
+                0.00f to Color(0xFF7FB8E6), // Bright frost-kissed sky core
+                0.22f to Color(0xFF4A7FB5), // Icy mid tundra
+                0.48f to Color(0xFF2A548C), // Snowfield frontier
+                0.76f to Color(0xFF16345F), // Outer glacier rim
+                1.00f to Color(0xFF0B1F42)  // Deep polar border
             ),
             center = center,
             radius = minDim * 0.72f
         )
     )
 
-    // Mid-belt subtle warm desert dune washes (gives tactile desert-under-frost depth)
+    // Glowing moon with soft halo (upper corner, like the frozen highland sky)
+    val moonCenter = Offset(cw * 0.84f, ch * 0.12f)
+    val moonR = minDim * 0.035f
+    drawCircle(
+        brush = Brush.radialGradient(
+            listOf(
+                FrostWhite.copy(alpha = 0.35f),
+                IceGlow.copy(alpha = 0.14f),
+                Color.Transparent
+            )
+        ),
+        radius = moonR * 3.4f,
+        center = moonCenter
+    )
+    drawCircle(brush = Brush.radialGradient(listOf(FrostWhite, IceGlow)), radius = moonR, center = moonCenter)
+    drawCircle(color = Color(0xFFBFE3F7).copy(alpha = 0.55f), radius = moonR * 0.22f, center = Offset(moonCenter.x - moonR * 0.3f, moonCenter.y - moonR * 0.25f))
+
+    // Distant jagged snow-capped mountain ranges along the map edges
+    fun drawMountainRange(anchorX: Float, anchorY: Float, width: Float, peakH: Float, alpha: Float) {
+        val peaks = 5
+        var x = anchorX
+        repeat(peaks) { i ->
+            val w = width / peaks
+            val h = peakH * (0.65f + (i % 3) * 0.18f)
+            val mountain = Path().apply {
+                moveTo(x, anchorY)
+                lineTo(x + w * 0.5f, anchorY - h)
+                lineTo(x + w, anchorY)
+                close()
+            }
+            drawPath(mountain, brush = Brush.verticalGradient(listOf(Color(0xFF3D5E8F), Color(0xFF24406B)), startY = anchorY - h, endY = anchorY), alpha = alpha)
+            // Snowcap
+            val cap = Path().apply {
+                moveTo(x + w * 0.5f, anchorY - h)
+                lineTo(x + w * 0.32f, anchorY - h * 0.55f)
+                lineTo(x + w * 0.42f, anchorY - h * 0.62f)
+                lineTo(x + w * 0.52f, anchorY - h * 0.52f)
+                lineTo(x + w * 0.62f, anchorY - h * 0.60f)
+                lineTo(x + w * 0.68f, anchorY - h * 0.55f)
+                close()
+            }
+            drawPath(cap, color = FrostWhite.copy(alpha = 0.92f * alpha))
+            x += w * 0.86f
+        }
+    }
+    drawMountainRange(cw * 0.02f, ch * 0.10f, cw * 0.60f, minDim * 0.10f, 0.85f)
+    drawMountainRange(cw * 0.45f, ch * 0.08f, cw * 0.50f, minDim * 0.08f, 0.65f)
+    drawMountainRange(cw * 0.05f, ch * 0.94f, cw * 0.55f, minDim * 0.09f, 0.55f)
+    drawMountainRange(cw * 0.50f, ch * 0.96f, cw * 0.48f, minDim * 0.11f, 0.50f)
+
+    // Frost-kissed moonlit snowfield washes (soft icy sheen across the plains)
     val desertDunes = listOf(
         Offset(cw * 0.66f, ch * 0.30f) to minDim * 0.16f,
         Offset(cw * 0.72f, ch * 0.70f) to minDim * 0.17f,
@@ -650,7 +700,7 @@ fun DrawScope.drawLivingNileTerrain(
     desertDunes.forEach { (pt, r) ->
         drawCircle(
             brush = Brush.radialGradient(
-                listOf(Color(0xFFB45309).copy(alpha = 0.15f), Color.Transparent)
+                listOf(IceGlow.copy(alpha = 0.13f), Color.Transparent)
             ),
             radius = r,
             center = pt

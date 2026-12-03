@@ -47,6 +47,7 @@ data class DailyQuestDef(
     val points: Int,
     val rewardGems: Int,
     val rewardXp: Int,
+    val rewardSpeedupsMin: Int = 0,
     val progress: (GameState) -> Pair<Int, Int>
 )
 
@@ -740,8 +741,9 @@ object GameCatalog {
         val insulation = 1.0 - (0.06 * techLevel(state, TechId.INSULATED_WALLS)).coerceAtMost(0.35)
         val baseBurn = (8.0 + state.furnace.level * 3.5) * insulation
         val overdriveMult = if (state.furnace.overdrive) 2.25 else 1.0
+        val fuelMult = state.furnace.fuelRate.coerceIn(0.5, 1.5)
         val blizzardMult = if (state.blizzard.isActive) 1.55 else 1.0
-        return baseBurn * overdriveMult * blizzardMult
+        return baseBurn * overdriveMult * fuelMult * blizzardMult
     }
 
     fun computeAmbientTempC(state: GameState): Int {
@@ -753,12 +755,15 @@ object GameCatalog {
 
     fun computeCampTempC(state: GameState): Int {
         val ambient = computeAmbientTempC(state)
-        val furnaceHeat = 14 + state.furnace.level * 5 + (if (state.furnace.overdrive) 24 else 0)
+        val furnaceHeat = 14 + state.furnace.level * 5 + (if (state.furnace.overdrive) 24 else 0) +
+            (if (state.furnace.boosterRemainingSec > 0) 14 else 0)
         val shelterHeat = (state.buildings.filter { it.type == BuildingType.SHELTER }.sumOf { it.level }) * 2
         val techHeat = techLevel(state, TechId.INSULATED_WALLS) * 3
         val coalPenalty = if (state.resources.coal <= 0.5) -18 else 0
         return (ambient + furnaceHeat + shelterHeat + techHeat + coalPenalty).coerceAtMost(26)
     }
+
+    fun heroLevelXpCost(hero: HeroInstance): Int = 80 + hero.level * 45
 
     fun heroAttack(hero: HeroInstance, state: GameState): Int {
         val rarityMult = when (hero.rarity) {
@@ -896,7 +901,17 @@ object GameCatalog {
         DailyQuestDef(
             id = "dq_hunt",
             titleEn = "Complete 2 Nile Expeditions", titleAr = "إتمام حملتين في خريطة النيل",
-            points = 25, rewardGems = 60, rewardXp = 160
-        ) { s -> s.quests.huntsCompleted.coerceAtMost(2) to 2 }
+            points = 25, rewardGems = 60, rewardXp = 160, rewardSpeedupsMin = 5
+        ) { s -> s.quests.huntsCompleted.coerceAtMost(2) to 2 },
+        DailyQuestDef(
+            id = "dq_wood",
+            titleEn = "Collect 500 Wood", titleAr = "جمع 500 قطعة خشب",
+            points = 25, rewardGems = 45, rewardXp = 100, rewardSpeedupsMin = 8
+        ) { s -> s.quests.dailyWoodGathered.roundToInt().coerceAtMost(500) to 500 },
+        DailyQuestDef(
+            id = "dq_furnace",
+            titleEn = "Upgrade the Solar Obelisk Furnace", titleAr = "ترقية مسلّة الشمس",
+            points = 25, rewardGems = 60, rewardXp = 130, rewardSpeedupsMin = 10
+        ) { s -> s.quests.dailyFurnaceUpgrades.coerceAtMost(1) to 1 }
     )
 }

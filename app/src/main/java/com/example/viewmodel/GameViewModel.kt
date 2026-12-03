@@ -873,10 +873,15 @@ class GameViewModel(
             if (coal <= 0.1 && furnace.overdrive) {
                 furnace = furnace.copy(overdrive = false)
             }
+            var furnaceUpgradedNow = false
+            if (furnace.boosterRemainingSec > 0) {
+                furnace = furnace.copy(boosterRemainingSec = furnace.boosterRemainingSec - 1)
+            }
             if (furnace.upgradeRemainingSec > 0) {
                 val rem = furnace.upgradeRemainingSec - 1
                 furnace = if (rem <= 0) {
                     triggerUpgradeSound = true
+                    furnaceUpgradedNow = true
                     furnace.copy(level = (furnace.level + 1).coerceAtMost(10), upgradeRemainingSec = 0, upgradeTotalSec = 0)
                 } else {
                     furnace.copy(upgradeRemainingSec = rem)
@@ -1078,6 +1083,15 @@ class GameViewModel(
                         newMails += MailMessage(
                             id = "rep_${m.id}_${System.currentTimeMillis()}",
                             category = MailCategory.BATTLE,
+                            replayEnemyNameEn = if (!isMine) targetLabelEn else "",
+                            replayEnemyNameAr = if (!isMine) targetLabelAr else "",
+                            replayHeroIds = if (!isMine) m.heroIds else emptyList(),
+                            replayNodeType = if (!isMine) m.nodeType else null,
+                            replayNodeLevel = if (!isMine) m.nodeLevel else 0,
+                            replayAllyPower = if (!isMine) playerPowerNow else 0,
+                            replayEnemyPower = if (!isMine) reqPow else 0,
+                            replayTroops = if (!isMine) troopsSentTotal else 0,
+                            replayInjured = if (!isMine) injured else 0,
                             titleEn = if (isMine) "Gathering Complete: $targetLabelEn" else if (isVictory) "Victory: $targetLabelEn" else "Defeat: $targetLabelEn",
                             titleAr = if (isMine) "اكتمل الجمع: $targetLabelAr" else if (isVictory) "انتصار: $targetLabelAr" else "هزيمة: $targetLabelAr",
                             bodyEn = if (isMine) "Your gatherers returned safely with resources: $lootLineEn"
@@ -1243,15 +1257,24 @@ class GameViewModel(
                 marches = updatedMarches,
                 worldNodes = worldNodes,
                 mailInbox = mergedInbox,
-                quests = state.quests.copy(
-                    upgradesCompleted = state.quests.upgradesCompleted + completedUpgrades,
-                    techsResearched = state.quests.techsResearched + techsCompleted,
-                    huntsCompleted = state.quests.huntsCompleted + huntsDone,
-                    troopsTrained = state.quests.troopsTrained + trainedNow,
-                    claimedChapterMissions = if (state.mailInbox.isEmpty() && !state.quests.claimedChapterMissions.contains("__init_mail__")) {
-                        state.quests.claimedChapterMissions + "__init_mail__"
-                    } else state.quests.claimedChapterMissions
-                )
+                quests = run {
+                    val dailyRolled = nextDay > state.dayNumber
+                    val woodGained = ratesPerMin.wood.coerceAtLeast(0.0) / 60.0
+                    state.quests.copy(
+                        claimedDailyIds = if (dailyRolled) emptyList() else state.quests.claimedDailyIds,
+                        claimedMilestonePoints = if (dailyRolled) emptyList() else state.quests.claimedMilestonePoints,
+                        dailyWoodGathered = (if (dailyRolled) 0.0 else state.quests.dailyWoodGathered) + woodGained,
+                        dailyFurnaceUpgrades = (if (dailyRolled) 0 else state.quests.dailyFurnaceUpgrades) +
+                            (if (furnaceUpgradedNow) 1 else 0),
+                        upgradesCompleted = state.quests.upgradesCompleted + completedUpgrades,
+                        techsResearched = state.quests.techsResearched + techsCompleted,
+                        huntsCompleted = state.quests.huntsCompleted + huntsDone,
+                        troopsTrained = state.quests.troopsTrained + trainedNow,
+                        claimedChapterMissions = if (state.mailInbox.isEmpty() && !state.quests.claimedChapterMissions.contains("__init_mail__")) {
+                            state.quests.claimedChapterMissions + "__init_mail__"
+                        } else state.quests.claimedChapterMissions
+                    )
+                }
             )
         }
 
@@ -1325,6 +1348,34 @@ class GameViewModel(
         }
     }
 
+    fun setFurnaceFuelRate(rate: Double) {
+        val safe = rate.coerceIn(0.5, 1.5)
+        if (abs(_gameState.value.furnace.fuelRate - safe) < 0.01) return
+        SoundEffects.play(SfxType.TAP)
+        _gameState.update { s -> s.copy(furnace = s.furnace.copy(fuelRate = safe)) }
+        saveNow()
+    }
+
+    fun activateEmergencyBooster() {
+        val state = _gameState.value
+        if (state.furnace.boosterRemainingSec > 0) return
+        if (state.resources.coal < EMERGENCY_BOOSTER_COAL_COST) {
+            showBanner(
+                "Need $EMERGENCY_BOOSTER_COAL_COST Coal for an Emergency Booster!",
+                "تحتاج $EMERGENCY_BOOSTER_COAL_COST فحم لتشغيل معزّز الطوارئ!"
+            )
+            return
+        }
+        SoundEffects.play(SfxType.OVERDRIVE)
+        _gameState.update { s ->
+            s.copy(
+                resources = s.resources.copy(coal = s.resources.coal - EMERGENCY_BOOSTER_COAL_COST),
+                furnace = s.furnace.copy(boosterRemainingSec = EMERGENCY_BOOSTER_DURATION_SEC)
+            )
+        }
+        saveNow()
+    }
+
     fun upgradeFurnace() {
         val state = _gameState.value
         if (state.furnace.level >= 10 || state.furnace.upgradeRemainingSec > 0) return
@@ -1357,7 +1408,10 @@ class GameViewModel(
                     upgradeRemainingSec = 0,
                     upgradeTotalSec = 0
                 ),
-                quests = s.quests.copy(upgradesCompleted = s.quests.upgradesCompleted + 1)
+                quests = s.quests.copy(
+                    upgradesCompleted = s.quests.upgradesCompleted + 1,
+                    dailyFurnaceUpgrades = s.quests.dailyFurnaceUpgrades + 1
+                )
             )
         }
     }
@@ -1660,6 +1714,27 @@ class GameViewModel(
                 heroes = s.heroes.map { if (it.id == heroId) it.copy(level = it.level + 1) else it }
             )
         }
+    }
+
+    fun upgradeHeroLevels(heroId: String, times: Int) {
+        val steps = times.coerceIn(1, 10)
+        repeat(steps) {
+            val state = _gameState.value
+            val hero = state.heroes.firstOrNull { it.id == heroId && it.unlocked } ?: return
+            val xpCost = GameCatalog.heroLevelXpCost(hero)
+            if (state.resources.heroXp < xpCost) {
+                showBanner("Need $xpCost Hero XP!", "تحتاج $xpCost خبرة أبطال!")
+                return
+            }
+            _gameState.update { s ->
+                s.copy(
+                    resources = s.resources.copy(heroXp = s.resources.heroXp - xpCost),
+                    heroes = s.heroes.map { if (it.id == heroId) it.copy(level = it.level + 1) else it }
+                )
+            }
+        }
+        SoundEffects.play(SfxType.UPGRADE)
+        saveNow()
     }
 
     fun promoteHeroStar(heroId: String) {
@@ -2389,9 +2464,15 @@ class GameViewModel(
             s.copy(
                 resources = s.resources.copy(
                     gems = s.resources.gems + def.rewardGems,
-                    heroXp = s.resources.heroXp + def.rewardXp
+                    heroXp = s.resources.heroXp + def.rewardXp,
+                    speedupsMin = s.resources.speedupsMin + def.rewardSpeedupsMin
                 ),
                 quests = s.quests.copy(claimedDailyIds = s.quests.claimedDailyIds + questId)
+            )
+        }
+        if (def.rewardSpeedupsMin > 0) {
+            emitFlyEvents(
+                listOf(ResourceFlyEvent(flyEventIdCounter++, FlyResourceType.GEMS, 0.60f, 0.55f, def.rewardGems))
             )
         }
         saveNow()
@@ -2442,6 +2523,11 @@ class GameViewModel(
         _gameState.value = fresh
         _uiState.update { UiModalState(chiefName = it.chiefName) }
         syncCloudNow(silent = true)
+    }
+
+    companion object {
+        const val EMERGENCY_BOOSTER_COAL_COST = 80
+        const val EMERGENCY_BOOSTER_DURATION_SEC = 90
     }
 
     private fun canAfford(res: ResourcePack, cost: ResourceCost): Boolean =

@@ -238,7 +238,25 @@ data class AppStrings(
     val miniBattleClash: String,
     val miniBattleVictory: String,
     val miniBattleDefeat: String,
-    val miniBattleViewReport: String
+    val miniBattleViewReport: String,
+    val heroUpgradeTitle: String,
+    val heroUpgradeLevelBtn: String,
+    val heroUpgradeFiveBtn: String,
+    val heroUpgradePowerGain: String,
+    val heroUpgradeGearSection: String,
+    val fuelRateLabel: String,
+    val fuelEco: String,
+    val fuelNormal: String,
+    val fuelMax: String,
+    val emergencyBooster: String,
+    val emergencyBoosterActive: String,
+    val watchReplay: String,
+    val replayTitle: String,
+    val replayPhaseClash: String,
+    val replayPhaseResolve: String,
+    val replayOutcomeVictory: String,
+    val replayOutcomeDefeat: String,
+    val replayTroopsLine: String
 ) {
     fun buildingName(type: BuildingType): String = when (type) {
         BuildingType.COAL_MINE -> if (isRtl) "منجم فحم حتحور" else "Hathor Coal Mine"
@@ -567,7 +585,25 @@ val ArabicStrings = AppStrings(
     miniBattleClash = "اشتباك الحرس الآن!",
     miniBattleVictory = "نصر في الميدان!",
     miniBattleDefeat = "انسحاب الحملة",
-    miniBattleViewReport = "تقرير البريد"
+    miniBattleViewReport = "تقرير البريد",
+    heroUpgradeTitle = "معسكر ترقية البطل",
+    heroUpgradeLevelBtn = "ترقية مستوى",
+    heroUpgradeFiveBtn = "ترقية ×5",
+    heroUpgradePowerGain = "قوة",
+    heroUpgradeGearSection = "تطوير العتاد والنجوم",
+    fuelRateLabel = "معدل استهلاك الوقود",
+    fuelEco = "اقتصادي ×0.5",
+    fuelNormal = "عادي ×1",
+    fuelMax = "أقصى ×1.5",
+    emergencyBooster = "معزّز طوارئ",
+    emergencyBoosterActive = "المعزّز يعمل",
+    watchReplay = "مشاهدة الإعادة",
+    replayTitle = "إعادة المعركة",
+    replayPhaseClash = "الاشتباك جارٍ...",
+    replayPhaseResolve = "حسم المعركة...",
+    replayOutcomeVictory = "انتصار مجيد!",
+    replayOutcomeDefeat = "هزيمة — تعافى الجيش وعاد",
+    replayTroopsLine = "الجنود"
 )
 
 val EnglishStrings = AppStrings(
@@ -805,7 +841,25 @@ val EnglishStrings = AppStrings(
     miniBattleClash = "Forces Clashing!",
     miniBattleVictory = "Field Victory!",
     miniBattleDefeat = "Tactical Retreat",
-    miniBattleViewReport = "Open Report"
+    miniBattleViewReport = "Open Report",
+    heroUpgradeTitle = "Hero Upgrade Camp",
+    heroUpgradeLevelBtn = "Level Up",
+    heroUpgradeFiveBtn = "Level Up ×5",
+    heroUpgradePowerGain = "Power",
+    heroUpgradeGearSection = "Gear & Stars Development",
+    fuelRateLabel = "Fuel Consumption Rate",
+    fuelEco = "Eco ×0.5",
+    fuelNormal = "Normal ×1",
+    fuelMax = "Full ×1.5",
+    emergencyBooster = "Emergency Booster",
+    emergencyBoosterActive = "Booster Active",
+    watchReplay = "Watch Replay",
+    replayTitle = "Battle Replay",
+    replayPhaseClash = "Forces clashing...",
+    replayPhaseResolve = "Resolving battle...",
+    replayOutcomeVictory = "Glorious Victory!",
+    replayOutcomeDefeat = "Defeat — Army retreated to heal",
+    replayTroopsLine = "Troops"
 )
 
 val LocalAppStrings = staticCompositionLocalOf { ArabicStrings }

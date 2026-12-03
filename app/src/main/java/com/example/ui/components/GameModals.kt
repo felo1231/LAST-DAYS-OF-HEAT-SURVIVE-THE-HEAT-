@@ -45,7 +45,9 @@ fun FurnaceModal(
     onDismiss: () -> Unit,
     onToggleOverdrive: () -> Unit,
     onUpgrade: () -> Unit,
-    onSpeedup: () -> Unit
+    onSpeedup: () -> Unit,
+    onSetFuelRate: (Double) -> Unit = {},
+    onActivateBooster: () -> Unit = {}
 ) {
     val str = LocalAppStrings.current
     val cost = GameCatalog.furnaceUpgradeCost(state.furnace.level)
@@ -90,7 +92,11 @@ fun FurnaceModal(
                     coalBurnPerMin = coalBurnDouble,
                     coalProdPerMin = coalProdPerMin,
                     isBlizzardActive = state.blizzard.isActive,
-                    onToggleOverdrive = onToggleOverdrive
+                    fuelRate = state.furnace.fuelRate,
+                    boosterRemainingSec = state.furnace.boosterRemainingSec,
+                    onToggleOverdrive = onToggleOverdrive,
+                    onSetFuelRate = onSetFuelRate,
+                    onActivateBooster = onActivateBooster
                 )
 
                 HorizontalDivider(color = SlateBorder)

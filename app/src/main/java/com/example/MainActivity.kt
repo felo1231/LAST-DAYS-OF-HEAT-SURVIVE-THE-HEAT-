@@ -258,6 +258,7 @@ private fun GameHost(
                                     lastGachaResult = uiState.lastGachaResult,
                                     battleSession = uiState.battleSession,
                                     onLevelUpHero = viewModel::levelUpHero,
+                                    onLevelUpHeroMulti = viewModel::upgradeHeroLevels,
                                     onPromoteStar = viewModel::promoteHeroStar,
                                     onUpgradeGear = viewModel::upgradeHeroGear,
                                     onToggleFormation = viewModel::toggleHeroInFormation,
@@ -304,7 +305,9 @@ private fun GameHost(
                     onDismiss = { viewModel.setFurnaceModal(false) },
                     onToggleOverdrive = viewModel::toggleFurnaceOverdrive,
                     onUpgrade = viewModel::upgradeFurnace,
-                    onSpeedup = viewModel::speedupFurnace
+                    onSpeedup = viewModel::speedupFurnace,
+                    onSetFuelRate = viewModel::setFurnaceFuelRate,
+                    onActivateBooster = viewModel::activateEmergencyBooster
                 )
             }
 

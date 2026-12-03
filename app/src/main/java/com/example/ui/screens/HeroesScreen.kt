@@ -49,6 +49,7 @@ import com.example.ui.art.AsyncDrawableImage
 import com.example.ui.art.EnemyMonsterPortrait
 import com.example.ui.art.HeroPortraitArt
 import com.example.ui.components.HeroDetail3dModal
+import com.example.ui.components.HeroUpgradeModal
 import com.example.ui.theme.*
 import kotlin.math.PI
 import kotlin.math.cos
@@ -62,6 +63,7 @@ fun HeroesScreen(
     lastGachaResult: GachaPullResult?,
     battleSession: BattleSession?,
     onLevelUpHero: (String) -> Unit,
+    onLevelUpHeroMulti: (String, Int) -> Unit,
     onPromoteStar: (String) -> Unit,
     onUpgradeGear: (String) -> Unit,
     onToggleFormation: (String) -> Unit,
@@ -75,6 +77,7 @@ fun HeroesScreen(
 ) {
     val str = LocalAppStrings.current
     var inspectedHeroId by remember { mutableStateOf<String?>(null) }
+    var upgradeHeroId by remember { mutableStateOf<String?>(null) }
 
     Column(
         modifier = modifier
@@ -113,7 +116,8 @@ fun HeroesScreen(
                 onLevelUpHero = onLevelUpHero,
                 onPromoteStar = onPromoteStar,
                 onUpgradeGear = onUpgradeGear,
-                onToggleFormation = onToggleFormation
+                onToggleFormation = onToggleFormation,
+                onOpenUpgrade = { upgradeHeroId = it }
             )
             1 -> HeroGachaView(
                 state = state,
@@ -125,6 +129,18 @@ fun HeroesScreen(
                 onStartBattle = onStartBattle
             )
         }
+    }
+
+    val upgradeHero = upgradeHeroId?.let { id -> state.heroes.firstOrNull { it.id == id } }
+    if (upgradeHero != null) {
+        HeroUpgradeModal(
+            hero = upgradeHero,
+            state = state,
+            onDismiss = { upgradeHeroId = null },
+            onLevelUp = { times -> onLevelUpHeroMulti(upgradeHero.id, times) },
+            onPromoteStar = { onPromoteStar(upgradeHero.id) },
+            onUpgradeGear = { onUpgradeGear(upgradeHero.id) }
+        )
     }
 
     val inspectedHero = inspectedHeroId?.let { id -> state.heroes.firstOrNull { it.id == id } }
@@ -162,7 +178,8 @@ private fun HeroRosterList(
     onLevelUpHero: (String) -> Unit,
     onPromoteStar: (String) -> Unit,
     onUpgradeGear: (String) -> Unit,
-    onToggleFormation: (String) -> Unit
+    onToggleFormation: (String) -> Unit,
+    onOpenUpgrade: (String) -> Unit
 ) {
     val str = LocalAppStrings.current
     val infinite = rememberInfiniteTransition(label = "mythicBorder")
@@ -494,6 +511,18 @@ private fun HeroRosterList(
                                 ) {
                                     Text("${str.upgradeGear} ${hero.gearLevel}\n($gearIronCost ⚙)", fontSize = 10.sp, textAlign = TextAlign.Center, lineHeight = 12.sp)
                                 }
+                            }
+                            OutlinedButton(
+                                onClick = { onOpenUpgrade(hero.id) },
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .defaultMinSize(minHeight = 44.dp)
+                                    .testTag("hero_open_upgrade_btn"),
+                                contentPadding = PaddingValues(horizontal = 6.dp, vertical = 4.dp),
+                                colors = ButtonDefaults.outlinedButtonColors(contentColor = WarmGold),
+                                border = androidx.compose.foundation.BorderStroke(1.dp, WarmGold.copy(alpha = 0.65f))
+                            ) {
+                                Text("⚔ ${str.heroUpgradeTitle}", fontSize = 11.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }

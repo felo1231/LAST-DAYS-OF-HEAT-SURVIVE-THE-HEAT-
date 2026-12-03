@@ -478,7 +478,8 @@ fun ChapterProgressAndQuestsModal(
                                     Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(3.dp)) {
                                         Text(if (str.isRtl) dq.titleAr else dq.titleEn, color = FrostWhite, style = MaterialTheme.typography.titleSmall)
                                         Text(
-                                            text = "$cur/$req  •  +${dq.points} pts • +${dq.rewardGems} 💎 +${dq.rewardXp} XP",
+                                            text = "$cur/$req  •  +${dq.points} pts • +${dq.rewardGems} 💎 +${dq.rewardXp} XP" +
+                                                if (dq.rewardSpeedupsMin > 0) " +${dq.rewardSpeedupsMin} ⚡" else "",
                                             style = MaterialTheme.typography.labelSmall,
                                             color = WarmGold
                                         )

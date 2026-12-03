@@ -41,6 +41,7 @@ fun MailboxModal(
     val str = LocalAppStrings.current
     var activeTab by remember { mutableStateOf(MailCategory.BATTLE) }
     var expandedId by remember { mutableStateOf<String?>(null) }
+    var replayMail by remember { mutableStateOf<MailMessage?>(null) }
 
     val filtered = remember(mails, activeTab) {
         mails.filter { it.category == activeTab }
@@ -274,6 +275,22 @@ fun MailboxModal(
                                             }
                                         }
 
+                                        if (mail.category == MailCategory.BATTLE && mail.replayAllyPower > 0 && isExpanded) {
+                                            Button(
+                                                onClick = { replayMail = mail },
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .defaultMinSize(minHeight = 42.dp)
+                                                    .testTag("mail_watch_replay_btn"),
+                                                colors = ButtonDefaults.buttonColors(
+                                                    containerColor = if (mail.isVictory == true) EmeraldSafe else CrimsonAlert,
+                                                    contentColor = SlateAbyss
+                                                )
+                                            ) {
+                                                Text("▶ ${str.watchReplay}", fontWeight = FontWeight.Bold, fontSize = 12.sp)
+                                            }
+                                        }
+
                                         if (hasReward) {
                                             Row(
                                                 modifier = Modifier.fillMaxWidth(),
@@ -337,5 +354,12 @@ fun MailboxModal(
                 }
             }
         }
+    }
+
+    replayMail?.let { mail ->
+        BattleReplayModal(
+            mail = mail,
+            onDismiss = { replayMail = null }
+        )
     }
 }

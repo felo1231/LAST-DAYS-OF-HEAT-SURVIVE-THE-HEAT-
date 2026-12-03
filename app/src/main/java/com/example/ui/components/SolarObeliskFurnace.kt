@@ -63,8 +63,12 @@ fun SolarObeliskFurnace(
     coalBurnPerMin: Double,
     coalProdPerMin: Double = 0.0,
     isBlizzardActive: Boolean = false,
+    fuelRate: Double = 1.0,
+    boosterRemainingSec: Int = 0,
     onTapObelisk: (() -> Unit)? = null,
     onToggleOverdrive: (() -> Unit)? = null,
+    onSetFuelRate: ((Double) -> Unit)? = null,
+    onActivateBooster: (() -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val str = LocalAppStrings.current
@@ -461,6 +465,90 @@ fun SolarObeliskFurnace(
                         text = if (overdrive) "${str.overdrive}: ON (2.25x 🔥)" else "${str.normalPower} → ${str.overdrive}",
                         fontWeight = FontWeight.Bold
                     )
+                }
+            }
+
+            if (onSetFuelRate != null) {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "⛽ ${str.fuelRateLabel}",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MistText
+                    )
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        listOf(
+                            0.5 to str.fuelEco,
+                            1.0 to str.fuelNormal,
+                            1.5 to str.fuelMax
+                        ).forEach { (rate, label) ->
+                            val selected = kotlin.math.abs(fuelRate - rate) < 0.01
+                            FilterChip(
+                                selected = selected,
+                                onClick = { onSetFuelRate(rate) },
+                                modifier = Modifier.weight(1f).testTag("furnace_fuel_rate_${rate}"),
+                                label = {
+                                    Text(
+                                        label,
+                                        fontSize = 10.sp,
+                                        maxLines = 1,
+                                        color = if (selected) SlateAbyss else FrostWhite
+                                    )
+                                },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    containerColor = SlateElevated,
+                                    selectedContainerColor = WarmGold
+                                )
+                            )
+                        }
+                    }
+                }
+            }
+
+            if (onActivateBooster != null) {
+                if (boosterRemainingSec > 0) {
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(10.dp))
+                            .background(FurnaceOrange.copy(alpha = 0.18f))
+                            .border(1.dp, FurnaceOrange.copy(alpha = 0.75f), RoundedCornerShape(10.dp))
+                            .padding(horizontal = 10.dp, vertical = 8.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        Icon(Icons.Default.Whatshot, contentDescription = null, tint = FurnaceOrange, modifier = Modifier.size(18.dp))
+                        Text(
+                            text = "${str.emergencyBoosterActive}: +14°C • ${boosterRemainingSec}s",
+                            style = MaterialTheme.typography.labelMedium,
+                            color = FurnaceAmber,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = onActivateBooster,
+                        enabled = coalStock >= 80,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .defaultMinSize(minHeight = 44.dp)
+                            .testTag("furnace_emergency_booster_button"),
+                        colors = ButtonDefaults.outlinedButtonColors(
+                            contentColor = FurnaceAmber,
+                            disabledContentColor = MistText
+                        ),
+                        border = androidx.compose.foundation.BorderStroke(1.2.dp, FurnaceAmber.copy(alpha = 0.8f))
+                    ) {
+                        Icon(Icons.Default.LocalFireDepartment, contentDescription = null, modifier = Modifier.size(18.dp))
+                        Spacer(Modifier.width(8.dp))
+                        Text(
+                            "🚨 ${str.emergencyBooster} (+14°C / 90s • 80 🔥)",
+                            fontWeight = FontWeight.Bold,
+                            fontSize = 12.sp
+                        )
+                    }
                 }
             }
         }
