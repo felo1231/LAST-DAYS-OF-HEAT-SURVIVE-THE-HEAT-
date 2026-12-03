@@ -24,6 +24,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.draw.shadow
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Brush
@@ -646,6 +647,18 @@ private fun CampRailButton(
                 modifier = Modifier
                     .offset(x = (-4).dp, y = (-3).dp)
                     .size(13.dp)
+                    .drawBehind {
+                        drawCircle(
+                            brush = Brush.radialGradient(
+                                colors = listOf(
+                                    CrimsonAlert.copy(alpha = badgeAlpha * 0.65f),
+                                    Color.Transparent
+                                ),
+                                center = center,
+                                radius = size.minDimension * (1.1f + 0.25f * badgeAlpha)
+                            )
+                        )
+                    }
                     .clip(CircleShape)
                     .background(CrimsonAlert.copy(alpha = badgeAlpha))
                     .border(1.5.dp, FrostWhite, CircleShape)
